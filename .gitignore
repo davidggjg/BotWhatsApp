@@ -6,6 +6,9 @@ local.properties
 *.aab
 *.keystore
 *.jks
+# ...except the shared debug key, which must stay stable so sideloaded
+# builds can update over each other. It is not a secret.
+!signing/debug.keystore
 captures/
 .cxx/
 

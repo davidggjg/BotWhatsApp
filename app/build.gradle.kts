@@ -35,6 +35,16 @@ android {
     }
 
     signingConfigs {
+        // CI generates a throwaway debug key on every run, so each build would
+        // be a different app and Android would refuse to update over the last
+        // one. Sign with a fixed key committed to the repo instead. It is not
+        // a secret: it only has to be the same key every time.
+        getByName("debug") {
+            storeFile = rootProject.file("signing/debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
         if (hasReleaseSigning) {
             create("release") {
                 storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))

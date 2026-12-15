@@ -18,7 +18,11 @@ val hasReleaseSigning = keystoreProps.getProperty("storeFile")?.let { rootProjec
 
 android {
     namespace = "com.botwhatsapp.app"
-    compileSdk = 36
+    // The current AndroidX/Compose line requires API 37. Minor SDK versions are
+    // now a thing: the installed platform is android-37.2, which AGP selects
+    // only when the minor level is stated explicitly.
+    compileSdk = 37
+    compileSdkMinor = 2
 
     defaultConfig {
         applicationId = "com.botwhatsapp.app"

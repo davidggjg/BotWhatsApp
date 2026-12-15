@@ -399,32 +399,33 @@ func buildMessageJSON(evt *events.Message) map[string]any {
 	msg := unwrap(evt.Message)
 	text, caption := extractText(msg)
 	mediaType, mimeType, fileName, fileLength, seconds, isVoice := describeMedia(msg)
-	quotedID, quotedText, quotedSender := extractQuoted(msg)
+	quotedID, quotedText, quotedSender, quotedMediaType := extractQuoted(msg)
 
 	return map[string]any{
-		"id":           evt.Info.ID,
-		"chat":         evt.Info.Chat.String(),
-		"chatUser":     evt.Info.Chat.User,
-		"sender":       evt.Info.Sender.String(),
-		"senderUser":   evt.Info.Sender.User,
-		"fromMe":       evt.Info.IsFromMe,
-		"isGroup":      evt.Info.IsGroup,
-		"isSelfChat":   isSelfChat(evt),
-		"pushName":     evt.Info.PushName,
-		"timestamp":    evt.Info.Timestamp.Unix(),
-		"type":         evt.Info.Type,
-		"text":         text,
-		"caption":      caption,
-		"mediaType":    mediaType,
-		"mimeType":     mimeType,
-		"fileName":     fileName,
-		"fileLength":   fileLength,
-		"seconds":      seconds,
-		"isVoiceNote":  isVoice,
-		"quotedId":     quotedID,
-		"quotedText":   quotedText,
-		"quotedSender": quotedSender,
-		"urls":         extractURLs(text + " " + caption + " " + quotedText),
+		"id":              evt.Info.ID,
+		"chat":            evt.Info.Chat.String(),
+		"chatUser":        evt.Info.Chat.User,
+		"sender":          evt.Info.Sender.String(),
+		"senderUser":      evt.Info.Sender.User,
+		"fromMe":          evt.Info.IsFromMe,
+		"isGroup":         evt.Info.IsGroup,
+		"isSelfChat":      isSelfChat(evt),
+		"pushName":        evt.Info.PushName,
+		"timestamp":       evt.Info.Timestamp.Unix(),
+		"type":            evt.Info.Type,
+		"text":            text,
+		"caption":         caption,
+		"mediaType":       mediaType,
+		"mimeType":        mimeType,
+		"fileName":        fileName,
+		"fileLength":      fileLength,
+		"seconds":         seconds,
+		"isVoiceNote":     isVoice,
+		"quotedId":        quotedID,
+		"quotedText":      quotedText,
+		"quotedSender":    quotedSender,
+		"quotedMediaType": quotedMediaType,
+		"urls":            extractURLs(text + " " + caption + " " + quotedText),
 	}
 }
 
@@ -515,33 +516,40 @@ func describeMedia(msg *waE2E.Message) (mediaType, mimeType, fileName string, fi
 	return "", "", "", 0, 0, false
 }
 
-func extractQuoted(msg *waE2E.Message) (id, text, sender string) {
+// contextInfoOf returns the ContextInfo of whichever message type carries one.
+func contextInfoOf(msg *waE2E.Message) *waE2E.ContextInfo {
 	if msg == nil {
-		return
+		return nil
 	}
-	var ci *waE2E.ContextInfo
 	switch {
 	case msg.GetExtendedTextMessage() != nil:
-		ci = msg.GetExtendedTextMessage().GetContextInfo()
+		return msg.GetExtendedTextMessage().GetContextInfo()
 	case msg.GetImageMessage() != nil:
-		ci = msg.GetImageMessage().GetContextInfo()
+		return msg.GetImageMessage().GetContextInfo()
 	case msg.GetVideoMessage() != nil:
-		ci = msg.GetVideoMessage().GetContextInfo()
+		return msg.GetVideoMessage().GetContextInfo()
 	case msg.GetAudioMessage() != nil:
-		ci = msg.GetAudioMessage().GetContextInfo()
+		return msg.GetAudioMessage().GetContextInfo()
 	case msg.GetDocumentMessage() != nil:
-		ci = msg.GetDocumentMessage().GetContextInfo()
+		return msg.GetDocumentMessage().GetContextInfo()
 	case msg.GetStickerMessage() != nil:
-		ci = msg.GetStickerMessage().GetContextInfo()
+		return msg.GetStickerMessage().GetContextInfo()
 	}
+	return nil
+}
+
+func extractQuoted(msg *waE2E.Message) (id, text, sender, mediaType string) {
+	ci := contextInfoOf(msg)
 	if ci == nil || ci.GetStanzaID() == "" {
 		return
 	}
 	id = ci.GetStanzaID()
 	sender = ci.GetParticipant()
 	if q := ci.GetQuotedMessage(); q != nil {
-		t, c := extractText(unwrap(q))
+		inner := unwrap(q)
+		t, c := extractText(inner)
 		text = strings.TrimSpace(t + " " + c)
+		mediaType, _, _, _, _, _ = describeMedia(inner)
 	}
 	return
 }

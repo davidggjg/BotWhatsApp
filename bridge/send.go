@@ -51,7 +51,9 @@ func SendText(chatJID string, text string, replyToID string, replyToSender strin
 
 // SendFile uploads a local file and sends it. kind must be one of
 // "image", "video", "audio", "voice", "document" or "auto".
-func SendFile(chatJID string, path string, kind string, caption string, mimeType string, replyToID string, replyToSender string) (string, error) {
+// SendFile uploads a file and sends it. seconds is the playing time of audio
+// or video; WhatsApp shows 0:00 and may refuse to play a voice note without it.
+func SendFile(chatJID string, path string, kind string, caption string, mimeType string, seconds int, replyToID string, replyToSender string) (string, error) {
 	cli, err := requireClient()
 	if err != nil {
 		return "", err
@@ -101,6 +103,7 @@ func SendFile(chatJID string, path string, kind string, caption string, mimeType
 		msg.VideoMessage = &waE2E.VideoMessage{
 			Caption:       proto.String(caption),
 			Mimetype:      proto.String(mimeType),
+			Seconds:       proto.Uint32(uint32(max(seconds, 0))),
 			URL:           proto.String(up.URL),
 			DirectPath:    proto.String(up.DirectPath),
 			MediaKey:      up.MediaKey,
@@ -112,6 +115,7 @@ func SendFile(chatJID string, path string, kind string, caption string, mimeType
 	case "audio", "voice":
 		msg.AudioMessage = &waE2E.AudioMessage{
 			Mimetype:      proto.String(mimeType),
+			Seconds:       proto.Uint32(uint32(max(seconds, 0))),
 			URL:           proto.String(up.URL),
 			DirectPath:    proto.String(up.DirectPath),
 			MediaKey:      up.MediaKey,
@@ -320,19 +324,45 @@ func (s *bridgeState) cacheMessage(evt *events.Message) {
 	// downloaded later. Storing every text message as well meant a database
 	// write per message, which is pure overhead during a history sync.
 	msg := unwrap(evt.Message)
-	if mediaType, _, _, _, _, _ := describeMedia(msg); mediaType == "" {
-		return
-	}
-	raw, err := proto.Marshal(msg)
-	if err != nil {
-		return
-	}
 	now := time.Now().Unix()
-	_, _ = db.Exec(
-		`INSERT OR REPLACE INTO bot_message_cache (msg_id, chat_jid, sender, proto, created)
-		 VALUES (?, ?, ?, ?, ?)`,
-		evt.Info.ID, evt.Info.Chat.String(), evt.Info.Sender.String(), raw, now,
-	)
+	chat := evt.Info.Chat.String()
+	wrote := false
+
+	if mediaType, _, _, _, _, _ := describeMedia(msg); mediaType != "" {
+		if raw, err := proto.Marshal(msg); err == nil {
+			_, _ = db.Exec(
+				`INSERT OR REPLACE INTO bot_message_cache (msg_id, chat_jid, sender, proto, created)
+				 VALUES (?, ?, ?, ?, ?)`,
+				evt.Info.ID, chat, evt.Info.Sender.String(), raw, now,
+			)
+			wrote = true
+		}
+	}
+
+	// A reply carries a full copy of the message it quotes, media keys and
+	// all. Caching that copy is what lets the user transcribe or forward a
+	// voice note the bot never saw — one from before it was installed, or
+	// from while it was offline. OR IGNORE, so a message we received
+	// ourselves is never replaced by the quoted copy.
+	if ci := contextInfoOf(msg); ci != nil && ci.GetStanzaID() != "" {
+		if q := ci.GetQuotedMessage(); q != nil {
+			inner := unwrap(q)
+			if mediaType, _, _, _, _, _ := describeMedia(inner); mediaType != "" {
+				if raw, err := proto.Marshal(inner); err == nil {
+					_, _ = db.Exec(
+						`INSERT OR IGNORE INTO bot_message_cache (msg_id, chat_jid, sender, proto, created)
+						 VALUES (?, ?, ?, ?, ?)`,
+						ci.GetStanzaID(), chat, ci.GetParticipant(), raw, now,
+					)
+					wrote = true
+				}
+			}
+		}
+	}
+
+	if !wrote {
+		return
+	}
 	// Prune every 200th write instead of on every message.
 	if cacheWrites.Add(1)%200 == 0 {
 		_, _ = db.Exec(`DELETE FROM bot_message_cache WHERE created < ?`, now-14*24*3600)

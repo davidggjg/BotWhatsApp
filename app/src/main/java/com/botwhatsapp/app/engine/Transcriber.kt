@@ -34,20 +34,25 @@ class Transcriber(private val context: Context) {
     suspend fun transcribeFor(msg: IncomingMessage): String {
         val targetId = when {
             msg.hasMedia -> msg.id
-            msg.quotedId.isNotEmpty() -> msg.quotedId
-            else -> throw IllegalStateException("no audio or video to transcribe")
+            msg.quotedId.isEmpty() ->
+                throw IllegalStateException("תגיב עם הפקודה על הודעה קולית או סרטון")
+            msg.quotedMediaType.isBlank() ->
+                throw IllegalStateException("ההודעה שהגבת עליה היא טקסט — אין מה לתמלל")
+            else -> msg.quotedId
         }
 
         val info = BotBridge.mediaInfo(targetId).getOrElse {
-            throw IllegalStateException("the replied-to message has no media")
+            throw IllegalStateException(
+                "לא הצלחתי להגיע למדיה של ההודעה הזו — נסה להגיב ישירות על ההודעה הקולית עצמה",
+            )
         }
         if (info.mediaType !in setOf("audio", "video", "document")) {
-            throw IllegalStateException("'${info.mediaType}' cannot be transcribed")
+            throw IllegalStateException("אי אפשר לתמלל ${info.mediaType}")
         }
 
         val maxMb = BotApp.settings.maxUploadMb.first()
         if (info.fileLength > maxMb * 1024L * 1024L) {
-            throw IllegalStateException("file is larger than ${maxMb}MB")
+            throw IllegalStateException("הקובץ גדול מ-${maxMb}MB")
         }
 
         val ext = extensionFor(info.mimeType, info.mediaType)
@@ -63,7 +68,7 @@ class Transcriber(private val context: Context) {
     suspend fun transcribe(file: File, mimeType: String): String = withContext(Dispatchers.IO) {
         val key = BotApp.settings.groqApiKey.first()
         if (key.isBlank()) {
-            throw IllegalStateException("no Groq API key set — add it in Settings")
+            throw IllegalStateException("לא הוגדר מפתח Groq — תוסיף אותו בהגדרות")
         }
         val model = BotApp.settings.groqSttModel.first()
 

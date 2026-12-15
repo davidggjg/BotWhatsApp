@@ -12,16 +12,19 @@ import kotlin.coroutines.resumeWithException
 
 /**
  * Text-to-speech using the device's own engine (Samsung/Google), which works
- * offline and costs nothing. Output is a WAV file, re-encoded to AAC/M4A so
- * WhatsApp can play it inline.
+ * offline and costs nothing. It writes a WAV, which WhatsApp will not play, so
+ * the result goes through [VoiceEncoder].
  */
 class TtsEngine(private val context: Context) {
 
-    suspend fun synthesize(text: String, locale: Locale = Locale("he", "IL")): File {
+    suspend fun synthesize(
+        text: String,
+        locale: Locale = Locale("he", "IL"),
+    ): VoiceEncoder.Encoded {
         val wav = File(BotBridge.workDir, "tts_${System.currentTimeMillis()}.wav")
         synthesizeToWav(text, locale, wav)
         return try {
-            AacEncoder.encodeWavToM4a(wav)
+            VoiceEncoder.encode(wav)
         } finally {
             wav.delete()
         }

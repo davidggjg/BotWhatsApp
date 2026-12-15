@@ -52,10 +52,14 @@ class CommandEngine(private val context: Context) {
         val enabled = all.filter { it.enabled }
         val matches = enabled.filter { matches(it, msg) }
         if (matches.isEmpty()) {
-            LogStore.info(
-                "no command matched (${enabled.size} enabled of ${all.size})" +
-                    if (enabled.isEmpty()) " — add one in the Commands tab" else "",
-            )
+            // Only worth saying for messages the user sent: everything else is
+            // just other people talking.
+            if (msg.fromMe || msg.isSelfChat) {
+                LogStore.info(
+                    "no command matched (${enabled.size} enabled of ${all.size})" +
+                        if (enabled.isEmpty()) " — add one in the Commands tab" else "",
+                )
+            }
             return
         }
 
@@ -89,18 +93,33 @@ class CommandEngine(private val context: Context) {
     // Matching
     // -----------------------------------------------------------------
 
+    /**
+     * The trigger is tested first and the permissions after. The other order
+     * filled the log with a "not allowed" line per command for every ordinary
+     * message anyone sent, which buried the lines that matter.
+     */
     private suspend fun matches(cmd: Command, msg: IncomingMessage): Boolean {
+        if (!triggerMatches(cmd, msg)) return false
+        if (cmd.requireReply && msg.quotedId.isEmpty()) {
+            LogStore.info("'${cmd.name}': only works as a reply to another message")
+            return false
+        }
         if (msg.isGroup && !settings.respondInGroups.first()) {
             LogStore.info("'${cmd.name}': groups are switched off in Settings")
             return false
         }
-        if (!scopeAllows(cmd, msg)) return false
+        if (!scopeAllows(cmd, msg)) {
+            LogStore.info("'${cmd.name}': not enabled for this chat (${cmd.scope})")
+            return false
+        }
         if (!senderAllowed(cmd, msg)) {
             LogStore.info("'${cmd.name}': sender ${msg.senderUser} is not allowed")
             return false
         }
-        if (cmd.requireReply && msg.quotedId.isEmpty()) return false
+        return true
+    }
 
+    private fun triggerMatches(cmd: Command, msg: IncomingMessage): Boolean {
         val body = msg.body.trim()
         val trigger = cmd.trigger.trim()
         return when (cmd.matchType) {
@@ -283,7 +302,16 @@ class CommandEngine(private val context: Context) {
             if (msg.hasMedia) {
                 val dest = File(BotBridge.workDir, "fwd_${msg.id}")
                 BotBridge.downloadMedia(msg.id, dest).getOrThrow()
-                BotBridge.sendFile(jid, dest, caption = msg.caption).getOrThrow()
+                // Keep the original's type and length: a forwarded file with no
+                // extension would otherwise arrive as an unnamed document.
+                BotBridge.sendFile(
+                    chat = jid,
+                    file = dest,
+                    kind = if (msg.isVoiceNote) "voice" else msg.mediaType.ifBlank { "auto" },
+                    caption = msg.caption,
+                    mimeType = msg.mimeType,
+                    seconds = msg.seconds,
+                ).getOrThrow()
                 dest.delete()
             } else {
                 BotBridge.sendText(jid, msg.body).getOrThrow()
@@ -295,15 +323,19 @@ class CommandEngine(private val context: Context) {
     private suspend fun speakAndSend(msg: IncomingMessage, text: String) {
         sendTyping(msg, "recording")
         val audio = TtsEngine(context).synthesize(text)
-        BotBridge.sendFile(
-            chat = msg.chat,
-            file = audio,
-            kind = "voice",
-            mimeType = "audio/ogg; codecs=opus",
-            replyToId = msg.id,
-            replyToSender = msg.sender,
-        ).getOrThrow()
-        audio.delete()
+        try {
+            BotBridge.sendFile(
+                chat = msg.chat,
+                file = audio.file,
+                kind = if (audio.isVoiceNote) "voice" else "audio",
+                mimeType = audio.mimeType,
+                seconds = audio.seconds,
+                replyToId = msg.id,
+                replyToSender = msg.sender,
+            ).getOrThrow()
+        } finally {
+            audio.file.delete()
+        }
     }
 
     private suspend fun sendTyping(msg: IncomingMessage, state: String) {

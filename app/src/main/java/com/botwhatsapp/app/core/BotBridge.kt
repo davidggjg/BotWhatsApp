@@ -120,11 +120,22 @@ object BotBridge : EventHandler {
         kind: String = "auto",
         caption: String = "",
         mimeType: String = "",
+        /** Playing time of audio or video; WhatsApp shows 0:00 without it. */
+        seconds: Int = 0,
         replyToId: String = "",
         replyToSender: String = "",
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            Bridge.sendFile(chat, file.absolutePath, kind, caption, mimeType, replyToId, replyToSender)
+            Bridge.sendFile(
+                chat,
+                file.absolutePath,
+                kind,
+                caption,
+                mimeType,
+                seconds.toLong(),
+                replyToId,
+                replyToSender,
+            )
         }.onFailure { LogStore.error("sendFile failed: ${it.message}") }
     }
 

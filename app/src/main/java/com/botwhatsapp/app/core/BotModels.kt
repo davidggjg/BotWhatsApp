@@ -32,6 +32,7 @@ data class IncomingMessage(
     val quotedId: String = "",
     val quotedText: String = "",
     val quotedSender: String = "",
+    val quotedMediaType: String = "",
     val urls: List<String> = emptyList(),
 ) {
     /** The message body a command should match against. */

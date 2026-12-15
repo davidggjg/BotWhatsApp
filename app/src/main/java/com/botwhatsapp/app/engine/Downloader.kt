@@ -64,15 +64,30 @@ class Downloader(private val context: Context) {
                 throw IllegalStateException("ההורדה הסתיימה אך לא נוצר קובץ — ייתכן שהקובץ גדול מהמגבלה")
             }
 
-        val sizeMb = file.length() / 1024 / 1024
+        val title = file.nameWithoutExtension
+        var ready = file
+        var sizeMb = file.length() / 1024 / 1024
+        if (sizeMb > maxMb && mode == Mode.VIDEO) {
+            // Re-encode to fit rather than refuse to send it.
+            Ffmpeg.shrinkVideo(file, maxMb)?.let {
+                file.delete()
+                ready = it
+                sizeMb = it.length() / 1024 / 1024
+            }
+        }
         if (sizeMb > maxMb) {
-            val name = file.name
+            val name = ready.name
             target.deleteRecursively()
             throw IllegalStateException("$name שוקל ${sizeMb}MB, מעל המגבלה של ${maxMb}MB")
         }
 
-        LogStore.info("download ready: ${file.name} (${sizeMb}MB)")
-        Result(file = file, directory = target, title = file.nameWithoutExtension)
+        LogStore.info("download ready: ${ready.name} (${sizeMb}MB)")
+        Result(
+            file = ready,
+            directory = target,
+            title = title,
+            seconds = Ffmpeg.durationSeconds(ready),
+        )
     }
 
     private suspend fun runYtDlp(url: String, mode: Mode, maxMb: Int, target: File) {
@@ -141,7 +156,13 @@ class Downloader(private val context: Context) {
         return if (trimmed.length > 200) trimmed.take(197) + "…" else trimmed
     }
 
-    data class Result(val file: File, val directory: File, val title: String)
+    data class Result(
+        val file: File,
+        val directory: File,
+        val title: String,
+        /** Playing time, so WhatsApp does not show 0:00. */
+        val seconds: Int = 0,
+    )
 
     companion object {
         private const val UPDATE_INTERVAL_MS = 7L * 24 * 60 * 60 * 1000

@@ -239,6 +239,7 @@ class CommandEngine(private val context: Context) {
                         file = result.file,
                         kind = if (mode == Downloader.Mode.AUDIO) "audio" else "auto",
                         caption = result.title,
+                        seconds = result.seconds,
                         replyToId = msg.id,
                         replyToSender = msg.sender,
                     ).getOrThrow()

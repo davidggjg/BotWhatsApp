@@ -15,6 +15,7 @@ okhttp = "5.5.1"
 # plugin — unlike Chaquopy, which supports AGP 9.2 at most and would clash
 # with the AGP 9.5 that compileSdk 37 requires.
 ytdlp = "2.0.2"
+ffmpegkit = "8.1.9"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -34,6 +35,7 @@ kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
 ytdlp-android = { group = "dev.ffmpegkit-maintained", name = "yt-dlp-android", version.ref = "ytdlp" }
+ffmpeg-kit = { group = "dev.ffmpegkit-maintained", name = "ffmpeg-kit-full", version.ref = "ffmpegkit" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

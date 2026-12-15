@@ -108,4 +108,7 @@ dependencies {
     implementation(libs.zxing.core)
     implementation(libs.okhttp)
     implementation(libs.ytdlp.android)
+    // ffmpeg as a library, not a binary: no subprocess, so none of the
+    // execute-from-app-storage restrictions of modern Android apply.
+    implementation(libs.ffmpeg.kit)
 }

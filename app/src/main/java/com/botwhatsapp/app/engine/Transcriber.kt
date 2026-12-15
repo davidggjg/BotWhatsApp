@@ -57,11 +57,20 @@ class Transcriber(private val context: Context) {
 
         val ext = extensionFor(info.mimeType, info.mediaType)
         val file = File(BotBridge.workDir, "stt_$targetId.$ext")
+        var upload = file
         try {
             BotBridge.downloadMedia(targetId, file).getOrThrow()
-            return transcribe(file, info.mimeType)
+            // Speech recognition only needs mono 16 kHz. Stripping a video down
+            // to that turns tens of megabytes into about one, so the upload is
+            // quick and the size limit stops mattering.
+            if (info.mediaType != "audio" || file.length() > 2 * 1024 * 1024) {
+                Ffmpeg.toSpeechAudio(file)?.let { upload = it }
+            }
+            val mime = if (upload === file) info.mimeType else "audio/mp4"
+            return transcribe(upload, mime)
         } finally {
             file.delete()
+            if (upload !== file) upload.delete()
         }
     }
 

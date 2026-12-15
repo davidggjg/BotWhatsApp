@@ -16,11 +16,13 @@ import java.nio.ByteOrder
  * will play.
  *
  * A real voice note has to be Opus in an Ogg container; anything else sent with
- * that mime type arrives as a 0:00 bubble that WhatsApp refuses to open. Opus
- * only accepts a few sample rates, and TTS does not use any of them, so the
- * audio is resampled to 48 kHz first. If any of that is unavailable the audio
- * falls back to AAC in MP4, sent as an ordinary audio message rather than a
- * voice note — playable, just without the waveform.
+ * that mime type arrives as a 0:00 bubble that WhatsApp refuses to open.
+ *
+ * ffmpeg handles this in one call. The two paths below it are kept for the
+ * case where ffmpeg cannot produce Opus on a given device: MediaCodec writing
+ * Opus into Ogg (Android 10 and up, which needs the audio resampled to 48 kHz
+ * first, as Opus takes no rate that TTS produces), and failing that AAC in MP4
+ * sent as an ordinary audio message — playable, just without the waveform.
  */
 object VoiceEncoder {
 
@@ -40,6 +42,11 @@ object VoiceEncoder {
         val seconds = (header.dataSize.toLong() / (header.sampleRate.toLong() * header.channels * 2))
             .toInt()
             .coerceAtLeast(1)
+
+        // ffmpeg does this properly, with a real libopus encoder.
+        Ffmpeg.toVoiceNote(wav)?.let {
+            return Encoded(it, "audio/ogg; codecs=opus", seconds, isVoiceNote = true)
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             runCatching {

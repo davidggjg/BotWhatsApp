@@ -56,6 +56,8 @@ type bridgeState struct {
 	cancelQR  context.CancelFunc
 	running   bool
 	lastQR    string
+
+	lastForcedReconnect time.Time
 }
 
 var st = &bridgeState{}
@@ -328,13 +330,19 @@ func (s *bridgeState) dispatch(evt interface{}) {
 		h.OnStatus("error", fmt.Sprintf("connect failure: %s %s", v.Reason.String(), v.Message))
 	case *events.KeepAliveTimeout:
 		// whatsmeow only forces a reconnect after 3 minutes of failures, which
-		// is far too slow on a phone that switches networks. Nudge it sooner.
+		// is slow on a phone that changes networks. Nudge it sooner — but not
+		// so eagerly that a doze-throttled socket turns into a reconnect storm,
+		// which would look far worse to WhatsApp than a quiet connection.
 		h.OnStatus("degraded", fmt.Sprintf("keepalive failed %d time(s)", v.ErrorCount))
-		if v.ErrorCount >= 2 {
+		if v.ErrorCount >= 3 && time.Since(v.LastSuccess) > 90*time.Second {
 			s.mu.Lock()
 			cli := s.client
+			recent := time.Since(s.lastForcedReconnect) < 2*time.Minute
+			if !recent {
+				s.lastForcedReconnect = time.Now()
+			}
 			s.mu.Unlock()
-			if cli != nil {
+			if cli != nil && !recent {
 				h.OnLog("warn", "forcing reconnect after repeated keepalive failures")
 				go cli.ResetConnection()
 			}

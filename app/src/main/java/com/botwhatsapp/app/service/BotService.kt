@@ -17,8 +17,8 @@ import com.botwhatsapp.app.R
 import com.botwhatsapp.app.core.BotBridge
 import com.botwhatsapp.app.core.ConnState
 import com.botwhatsapp.app.core.LogStore
-import com.botwhatsapp.app.engine.CommandEngine
 import com.botwhatsapp.app.engine.ReminderScheduler
+import com.botwhatsapp.app.modules.ModuleRegistry
 import com.botwhatsapp.app.ui.MainActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,7 +38,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 class BotService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private lateinit var engine: CommandEngine
+    private lateinit var registry: ModuleRegistry
     private var wakeLock: PowerManager.WakeLock? = null
     private val started = AtomicBoolean(false)
 
@@ -46,7 +46,8 @@ class BotService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        engine = CommandEngine(this)
+        registry = ModuleRegistry(this)
+        scope.launch { registry.start() }
         // API 34+ requires the foreground-service type at start time.
         ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification("מתחבר…"), fgsType)
         acquireWakeLock()
@@ -134,8 +135,8 @@ class BotService : Service() {
     private fun observeMessages() {
         scope.launch {
             BotBridge.messages.collect { message ->
-                runCatching { engine.handle(message) }
-                    .onFailure { LogStore.error("engine error: ${it.message}") }
+                runCatching { registry.dispatch(message) }
+                    .onFailure { LogStore.error("dispatch error: ${it.message}") }
             }
         }
     }

@@ -30,7 +30,8 @@ class CommandEngine(private val context: Context) {
     private var actionsToday = 0
     private var actionDay = today()
 
-    suspend fun handle(msg: IncomingMessage) {
+    /** Returns true when a command actually ran for this message. */
+    suspend fun handle(msg: IncomingMessage): Boolean {
         // Every incoming message is logged, so when the bot stays silent the
         // Logs tab shows whether the message arrived at all and why it did not
         // match.
@@ -44,9 +45,9 @@ class CommandEngine(private val context: Context) {
 
         if (!settings.botEnabled.first()) {
             LogStore.warn("bot is switched off in Settings")
-            return
+            return false
         }
-        if (msg.body.isBlank() && msg.quotedId.isEmpty()) return
+        if (msg.body.isBlank() && msg.quotedId.isEmpty()) return false
 
         val all = store.commands.value
         val enabled = all.filter { it.enabled }
@@ -60,12 +61,12 @@ class CommandEngine(private val context: Context) {
                         if (enabled.isEmpty()) " — add one in the Commands tab" else "",
                 )
             }
-            return
+            return false
         }
 
         if (!consumeDailyBudget()) {
             LogStore.warn("daily action limit reached, skipping command")
-            return
+            return false
         }
 
         // Longest trigger wins, so "תמלול והקראה" beats "תמלול".
@@ -76,7 +77,7 @@ class CommandEngine(private val context: Context) {
             val last = lastFired[key] ?: 0
             if (now - last < command.cooldownSeconds * 1000L) {
                 LogStore.info("'${command.name}' on cooldown")
-                return
+                return false
             }
         }
         lastFired[key] = now
@@ -87,6 +88,7 @@ class CommandEngine(private val context: Context) {
                 LogStore.error("'${command.name}' failed: ${it.message}")
                 report(msg, "⚠️ ${command.name}: ${it.message}", "❌")
             }
+        return true
     }
 
     // -----------------------------------------------------------------

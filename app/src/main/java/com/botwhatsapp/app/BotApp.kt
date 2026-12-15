@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import com.botwhatsapp.app.core.BotBridge
 import com.botwhatsapp.app.data.CommandStore
+import com.botwhatsapp.app.data.ModuleStore
 import com.botwhatsapp.app.data.ReminderStore
 import com.botwhatsapp.app.data.Settings
 import com.botwhatsapp.app.data.StarterCommands
@@ -23,6 +24,7 @@ class BotApp : Application() {
         settings = Settings(this)
         commands = CommandStore(this)
         reminders = ReminderStore(this)
+        modules = ModuleStore(this)
         createChannels()
         BotBridge.attach(this)
         seedStarterCommands()
@@ -75,6 +77,8 @@ class BotApp : Application() {
         lateinit var commands: CommandStore
             private set
         lateinit var reminders: ReminderStore
+            private set
+        lateinit var modules: ModuleStore
             private set
     }
 }

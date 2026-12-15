@@ -90,10 +90,11 @@ class MainActivity : ComponentActivity() {
 }
 
 // Compose no longer ships the Material icon set by default, and pulling the
-// whole icons artifact in for four glyphs is not worth the APK size.
+// whole icons artifact in for five glyphs is not worth the APK size.
 private enum class Tab(val label: String, val glyph: String) {
     CONNECTION("חיבור", "\uD83D\uDD17"),
     COMMANDS("פקודות", "\u2726"),
+    MODULES("מודולים", "\u25A6"),
     LOGS("יומן", "\u2261"),
     SETTINGS("הגדרות", "\u2699"),
 }
@@ -125,6 +126,7 @@ private fun AppScaffold(
         when (tab) {
             Tab.CONNECTION -> ConnectionScreen(content, onRequestBatteryExemption, onOpenAppSettings)
             Tab.COMMANDS -> CommandsScreen(content)
+            Tab.MODULES -> ModulesScreen(content)
             Tab.LOGS -> LogsScreen(content)
             Tab.SETTINGS -> SettingsScreen(content)
         }

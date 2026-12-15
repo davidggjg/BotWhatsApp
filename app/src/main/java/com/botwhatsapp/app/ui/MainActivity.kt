@@ -12,7 +12,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -24,13 +23,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.ui.unit.dp
 import com.botwhatsapp.app.BotApp
 import com.botwhatsapp.app.service.BotService
 import kotlinx.coroutines.runBlocking
@@ -97,11 +89,13 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Tab(val label: String, val icon: ImageVector) {
-    CONNECTION("חיבור", Icons.Filled.Share),
-    COMMANDS("פקודות", Icons.Filled.Build),
-    LOGS("יומן", Icons.Filled.Info),
-    SETTINGS("הגדרות", Icons.Filled.Settings),
+// Compose no longer ships the Material icon set by default, and pulling the
+// whole icons artifact in for four glyphs is not worth the APK size.
+private enum class Tab(val label: String, val glyph: String) {
+    CONNECTION("חיבור", "\uD83D\uDD17"),
+    COMMANDS("פקודות", "\u2726"),
+    LOGS("יומן", "\u2261"),
+    SETTINGS("הגדרות", "\u2699"),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -120,7 +114,7 @@ private fun AppScaffold(
                     NavigationBarItem(
                         selected = tab == entry,
                         onClick = { tab = entry },
-                        icon = { Icon(entry.icon, contentDescription = entry.label) },
+                        icon = { Text(entry.glyph) },
                         label = { Text(entry.label) },
                     )
                 }

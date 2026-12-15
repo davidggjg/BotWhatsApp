@@ -53,9 +53,14 @@ jobs:
           echo "Using NDK at $ANDROID_NDK_LATEST_HOME"
 
       - name: Install gomobile
+        working-directory: bridge
         run: |
-          go install golang.org/x/mobile/cmd/gomobile@latest
-          go install golang.org/x/mobile/cmd/gobind@latest
+          # Pin the CLI to the same x/mobile the module depends on, so the
+          # generated bindings and the runtime support package always match.
+          version=$(go list -m -f '{{.Version}}' golang.org/x/mobile)
+          echo "x/mobile $version"
+          go install "golang.org/x/mobile/cmd/gomobile@$version"
+          go install "golang.org/x/mobile/cmd/gobind@$version"
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
       - name: Build native WhatsApp bridge (whatsmeow)

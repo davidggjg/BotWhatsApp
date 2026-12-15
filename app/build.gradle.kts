@@ -107,4 +107,5 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.zxing.core)
     implementation(libs.okhttp)
+    implementation(libs.ytdlp.android)
 }

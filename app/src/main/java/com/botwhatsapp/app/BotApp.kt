@@ -25,12 +25,15 @@ class BotApp : Application() {
         seedStarterCommands()
     }
 
-    /** Creates the ready-made commands once, on the very first launch. */
+    /** Creates the ready-made commands, adding only ones not already present. */
     private fun seedStarterCommands() {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            if (settings.starterCommandsSeeded.first()) return@launch
-            StarterCommands.all().forEach { commands.upsert(it) }
-            settings.setStarterCommandsSeeded(true)
+            if (settings.starterCommandsVersion.first() >= StarterCommands.VERSION) return@launch
+            val existing = commands.commands.value.map { it.trigger.trim() }.toSet()
+            StarterCommands.all()
+                .filter { it.trigger.trim() !in existing }
+                .forEach { commands.upsert(it) }
+            settings.setStarterCommandsVersion(StarterCommands.VERSION)
         }
     }
 

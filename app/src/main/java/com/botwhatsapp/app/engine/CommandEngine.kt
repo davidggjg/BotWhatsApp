@@ -201,11 +201,28 @@ class CommandEngine(private val context: Context) {
             }
 
             ActionType.DOWNLOAD -> {
-                reply(
-                    msg,
-                    "⏳ ההורדות עדיין לא פעילות בגרסה הזו. " +
-                        "מנוע yt-dlp נוסף בגרסה הבאה.",
-                )
+                val url = msg.urls.firstOrNull()
+                    ?: throw IllegalStateException("לא מצאתי קישור בהודעה הזו או בהודעה שהגבת עליה")
+                val mode = if (cmd.options.contains("audio", ignoreCase = true)) {
+                    Downloader.Mode.AUDIO
+                } else {
+                    Downloader.Mode.VIDEO
+                }
+                reply(msg, "⏳ מוריד…")
+                val result = Downloader(context).download(url, mode, settings.maxUploadMb.first())
+                try {
+                    sendTyping(msg, "composing")
+                    BotBridge.sendFile(
+                        chat = msg.chat,
+                        file = result.file,
+                        kind = if (mode == Downloader.Mode.AUDIO) "audio" else "auto",
+                        caption = result.title,
+                        replyToId = msg.id,
+                        replyToSender = msg.sender,
+                    ).getOrThrow()
+                } finally {
+                    result.directory.deleteRecursively()
+                }
             }
         }
     }

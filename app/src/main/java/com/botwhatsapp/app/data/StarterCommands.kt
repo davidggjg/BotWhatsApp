@@ -7,6 +7,12 @@ package com.botwhatsapp.app.data
  */
 object StarterCommands {
 
+    /**
+     * Bumped when commands are added. Existing installs then receive only the
+     * ones they do not already have, matched by trigger.
+     */
+    const val VERSION = 2
+
     fun all(): List<Command> = listOf(
         Command(
             name = "בדיקה",
@@ -31,6 +37,21 @@ object StarterCommands {
             scope = Scope.ALL_CHATS,
             requireReply = true,
             action = ActionType.SPEAK,
+        ),
+        Command(
+            name = "הורדה",
+            trigger = "הורדה",
+            matchType = MatchType.PREFIX,
+            scope = Scope.ALL_CHATS,
+            action = ActionType.DOWNLOAD,
+        ),
+        Command(
+            name = "הורדה כאודיו",
+            trigger = "הורדה אודיו",
+            matchType = MatchType.PREFIX,
+            scope = Scope.ALL_CHATS,
+            action = ActionType.DOWNLOAD,
+            options = "audio",
         ),
         Command(
             name = "תמלול והקראה",

@@ -18,7 +18,7 @@ val hasReleaseSigning = keystoreProps.getProperty("storeFile")?.let { rootProjec
 
 android {
     namespace = "com.botwhatsapp.app"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.botwhatsapp.app"

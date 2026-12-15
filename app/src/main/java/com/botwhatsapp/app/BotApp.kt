@@ -6,6 +6,12 @@ import android.app.NotificationManager
 import com.botwhatsapp.app.core.BotBridge
 import com.botwhatsapp.app.data.CommandStore
 import com.botwhatsapp.app.data.Settings
+import com.botwhatsapp.app.data.StarterCommands
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 class BotApp : Application() {
 
@@ -16,6 +22,16 @@ class BotApp : Application() {
         commands = CommandStore(this)
         createChannels()
         BotBridge.attach(this)
+        seedStarterCommands()
+    }
+
+    /** Creates the ready-made commands once, on the very first launch. */
+    private fun seedStarterCommands() {
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            if (settings.starterCommandsSeeded.first()) return@launch
+            StarterCommands.all().forEach { commands.upsert(it) }
+            settings.setStarterCommandsSeeded(true)
+        }
     }
 
     private fun createChannels() {

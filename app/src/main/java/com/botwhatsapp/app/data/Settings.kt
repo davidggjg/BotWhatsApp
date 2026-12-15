@@ -27,6 +27,7 @@ class Settings(private val context: Context) {
         val MARK_READ = booleanPreferencesKey("mark_read")
         val SHOW_TYPING = booleanPreferencesKey("show_typing")
         val DAILY_ACTION_LIMIT = intPreferencesKey("daily_action_limit")
+        val SEEDED = booleanPreferencesKey("starter_commands_seeded")
     }
 
     val botEnabled: Flow<Boolean> = context.dataStore.data.map { it[Keys.BOT_ENABLED] ?: true }
@@ -58,6 +59,9 @@ class Settings(private val context: Context) {
     val showTyping: Flow<Boolean> = context.dataStore.data.map { it[Keys.SHOW_TYPING] ?: true }
     val dailyActionLimit: Flow<Int> = context.dataStore.data.map { it[Keys.DAILY_ACTION_LIMIT] ?: 300 }
 
+    /** Whether the starter commands have already been created once. */
+    val starterCommandsSeeded: Flow<Boolean> = context.dataStore.data.map { it[Keys.SEEDED] ?: false }
+
     suspend fun setBotEnabled(value: Boolean) = put(Keys.BOT_ENABLED, value)
     suspend fun setAutoStartOnBoot(value: Boolean) = put(Keys.AUTO_START, value)
     suspend fun setOwnerOnly(value: Boolean) = put(Keys.OWNER_ONLY, value)
@@ -70,6 +74,7 @@ class Settings(private val context: Context) {
     suspend fun setMarkRead(value: Boolean) = put(Keys.MARK_READ, value)
     suspend fun setShowTyping(value: Boolean) = put(Keys.SHOW_TYPING, value)
     suspend fun setDailyActionLimit(value: Int) = put(Keys.DAILY_ACTION_LIMIT, value)
+    suspend fun setStarterCommandsSeeded(value: Boolean) = put(Keys.SEEDED, value)
 
     private suspend fun <T> put(key: androidx.datastore.preferences.core.Preferences.Key<T>, value: T) {
         context.dataStore.edit { it[key] = value }

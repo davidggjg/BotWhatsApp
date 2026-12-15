@@ -33,11 +33,13 @@ class CommandEngine(private val context: Context) {
         // Every incoming message is logged, so when the bot stays silent the
         // Logs tab shows whether the message arrived at all and why it did not
         // match.
-        LogStore.info(
-            "msg ← chat=${msg.chat} fromMe=${msg.fromMe} group=${msg.isGroup} " +
-                "self=${msg.isSelfChat} reply=${msg.quotedId.isNotEmpty()} " +
-                "media=${msg.mediaType.ifEmpty { "-" }} text=\"${msg.body.take(40)}\"",
-        )
+        if (msg.body.isNotBlank() || msg.hasMedia || msg.quotedId.isNotEmpty()) {
+            LogStore.info(
+                "msg ← chat=${msg.chat} fromMe=${msg.fromMe} group=${msg.isGroup} " +
+                    "self=${msg.isSelfChat} reply=${msg.quotedId.isNotEmpty()} " +
+                    "media=${msg.mediaType.ifEmpty { "-" }} text=\"${msg.body.take(40)}\"",
+            )
+        }
 
         if (!settings.botEnabled.first()) {
             LogStore.warn("bot is switched off in Settings")

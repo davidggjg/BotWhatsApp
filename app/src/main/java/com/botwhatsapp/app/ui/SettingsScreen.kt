@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.botwhatsapp.app.BotApp
 import com.botwhatsapp.app.engine.Downloader
+import com.botwhatsapp.app.engine.YtDlpUpgrade
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
@@ -105,6 +106,11 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
                     }
                 },
             ) { Text("עדכן עכשיו") }
+            val installed = remember { YtDlpUpgrade(context).installedVersion() }
+            Text(
+                installed?.let { "גרסה מותקנת: $it" } ?: "משתמש בגרסה המובנית",
+                style = MaterialTheme.typography.bodySmall,
+            )
             if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodySmall)
         }
 

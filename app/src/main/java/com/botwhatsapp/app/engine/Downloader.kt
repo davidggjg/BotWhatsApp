@@ -1,43 +1,44 @@
 package com.botwhatsapp.app.engine
 
 import android.content.Context
+import com.botwhatsapp.app.BotApp
 import com.botwhatsapp.app.core.BotBridge
 import com.botwhatsapp.app.core.LogStore
-import com.botwhatsapp.app.BotApp
 import dev.ffmpegkit_maintained.ytdlp.YtDlp
 import dev.ffmpegkit_maintained.ytdlp.YtDlpRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
-import kotlin.coroutines.resume
 
 /**
  * Downloads media from a link with yt-dlp, which runs as real Python inside the
  * app — no server, no shelling out to a binary.
  *
- * There is no ffmpeg on board, so every format string asks yt-dlp for a single
- * already-muxed file. Anything that would need merging or re-encoding is simply
- * not requested, rather than requested and then failing at the last step.
+ * Two constraints shape everything here:
+ *
+ * 1. There is no ffmpeg on board, so every format string asks yt-dlp for a
+ *    single already-muxed file. Anything needing a merge is not requested at
+ *    all, rather than requested and then failing at the last step.
+ * 2. The library's Java wrapper does not run yt-dlp's real command line. It
+ *    maps a short list of flags onto YoutubeDL options and silently drops the
+ *    rest, so only flags from that list are passed below. Size is therefore
+ *    capped through the format selector and checked again on the finished file.
  */
 class Downloader(private val context: Context) {
 
     enum class Mode { VIDEO, AUDIO }
 
+    private val upgrade = YtDlpUpgrade(context)
+
     suspend fun download(url: String, mode: Mode, maxMb: Int): Result = withContext(Dispatchers.IO) {
-        ensureInitialised()
-        refreshEngineIfStale()
+        prepareEngine()
 
         val target = File(BotBridge.workDir, "dl_${System.currentTimeMillis()}").apply { mkdirs() }
         val request = YtDlpRequest(url)
             .setOutputTemplate(File(target, "%(title).70s.%(ext)s").absolutePath)
             .addOption("--no-playlist")
-            .addOption("--no-warnings")
-            .addOption("--no-mtime")
             .addOption("--restrict-filenames")
-            .addOption("--max-filesize", "${maxMb}M")
             .addOption("-f", formatFor(mode, maxMb))
 
         LogStore.info("yt-dlp: ${mode.name.lowercase()} ← $url")
@@ -94,26 +95,41 @@ class Downloader(private val context: Context) {
         raw.contains("Private video", true) || raw.contains("login", true) ->
             "הסרטון פרטי או דורש התחברות"
         raw.contains("Video unavailable", true) -> "הסרטון לא זמין"
-        raw.contains("max-filesize", true) || raw.contains("larger than", true) ->
-            "הקובץ גדול מהמגבלה שהגדרת"
+        raw.contains("larger than", true) -> "הקובץ גדול מהמגבלה שהגדרת"
         raw.contains("Requested format is not available", true) ->
             "אין פורמט מתאים להורדה ללא עיבוד נוסף"
         raw.isBlank() -> "ההורדה נכשלה"
-        else -> "ההורדה נכשלה: ${raw.lines().lastOrNull { it.isNotBlank() }?.take(160) ?: raw.take(160)}"
+        else -> "ההורדה נכשלה: ${cleanUp(raw)}"
+    }
+
+    /**
+     * Turns a yt-dlp error into one readable line. yt-dlp appends "please
+     * report this issue on <url>; confirm you are on the latest version…" to
+     * extractor failures, which is advice for us and not for the person
+     * waiting on a video — and cutting it mid-way leaves a broken link.
+     */
+    private fun cleanUp(raw: String): String {
+        val line = raw.lines().lastOrNull { it.isNotBlank() } ?: raw
+        val trimmed = line
+            .substringBefore("; please report this issue")
+            .substringBefore("; Confirm you are on the latest version")
+            .trim()
+            .trimEnd(';', '.')
+        return if (trimmed.length > 200) trimmed.take(197) + "…" else trimmed
     }
 
     data class Result(val file: File, val directory: File, val title: String)
 
     companion object {
         private const val UPDATE_INTERVAL_MS = 7L * 24 * 60 * 60 * 1000
-        private const val UPDATE_TIMEOUT_MS = 180_000L
 
         @Volatile
         private var initialised = false
 
         /**
-         * Unpacks the bundled Python runtime. Slow the first time, so it is done
-         * once and the wait is logged rather than appearing as a hang.
+         * Unpacks the bundled Python runtime and starts the interpreter. Slow
+         * the first time, so it is done once and the wait is logged rather than
+         * appearing as a hang.
          */
         @Synchronized
         private fun initialiseOnce(context: Context) {
@@ -121,65 +137,37 @@ class Downloader(private val context: Context) {
             LogStore.info("yt-dlp: preparing the Python runtime, this takes a moment on first use")
             YtDlp.init(context.applicationContext)
             initialised = true
-            LogStore.info("yt-dlp: ready")
         }
-    }
-
-    private fun ensureInitialised() {
-        if (!initialised) initialiseOnce(context)
     }
 
     /**
-     * The AAR ships whatever yt-dlp was current when it was built — 2026.06.09
-     * in version 2.0.2 — and sites break far faster than that. TikTok already
-     * fails on the bundled copy and works on a current one, so pull the latest
-     * wheel from PyPI, at most weekly.
+     * Gets a working yt-dlp in place: fetch a newer one if the copy on disk is
+     * stale, start Python, then put the downloaded copy ahead of the bundled
+     * one on the import path — which only takes effect before anything imports
+     * yt_dlp, so it has to happen here and not later.
      */
-    private suspend fun refreshEngineIfStale() {
+    private suspend fun prepareEngine() {
         val last = BotApp.settings.ytdlpUpdatedAt.first()
-        val age = System.currentTimeMillis() - last
-        if (last != 0L && age < UPDATE_INTERVAL_MS) return
-        updateEngine()
+        if (last == 0L || System.currentTimeMillis() - last >= UPDATE_INTERVAL_MS) {
+            upgrade.fetchLatest()
+            BotApp.settings.setYtdlpUpdatedAt(System.currentTimeMillis())
+        }
+        val fresh = !initialised
+        initialiseOnce(context)
+        upgrade.activate()
+        if (fresh) LogStore.info("yt-dlp: ready (version ${upgrade.activeVersion()})")
     }
 
-    /** Updates yt-dlp from PyPI. Returns a message describing what happened. */
+    /** Fetches the newest yt-dlp now. Returns a message describing what happened. */
     suspend fun updateEngine(): String = withContext(Dispatchers.IO) {
-        ensureInitialised()
-        LogStore.info("yt-dlp: checking for a newer version")
-        val outcome = withTimeoutOrNull(UPDATE_TIMEOUT_MS) {
-            suspendCancellableCoroutine { cont ->
-                YtDlp.updateYtDlp(
-                    context.applicationContext,
-                    object : YtDlp.UpdateCallback {
-                        override fun onComplete(message: String?) {
-                            if (cont.isActive) cont.resume(Outcome(true, message.orEmpty()))
-                        }
-
-                        override fun onError(message: String?) {
-                            if (cont.isActive) cont.resume(Outcome(false, message.orEmpty()))
-                        }
-                    },
-                )
-            }
-        }
-        when {
-            outcome == null -> {
-                LogStore.warn("yt-dlp: update timed out, using the bundled version")
-                "העדכון לקח יותר מדי זמן — ממשיך עם הגרסה המובנית"
-            }
-
-            outcome.ok -> {
-                BotApp.settings.setYtdlpUpdatedAt(System.currentTimeMillis())
-                LogStore.info("yt-dlp: updated — ${outcome.message.take(120)}")
-                "מנוע ההורדות עודכן ${outcome.message.take(80)}".trim()
-            }
-
-            else -> {
-                LogStore.warn("yt-dlp: update failed — ${outcome.message.take(200)}")
-                "העדכון נכשל, ממשיך עם הגרסה המובנית"
-            }
+        val message = upgrade.fetchLatest()
+        BotApp.settings.setYtdlpUpdatedAt(System.currentTimeMillis())
+        if (initialised) {
+            // Python has already imported yt_dlp in this process; the new copy
+            // is picked up the next time the app starts.
+            "$message — ייכנס לתוקף בהפעלה הבאה של האפליקציה"
+        } else {
+            message
         }
     }
-
-    private data class Outcome(val ok: Boolean, val message: String)
 }

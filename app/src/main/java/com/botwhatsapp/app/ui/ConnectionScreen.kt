@@ -114,10 +114,13 @@ fun ConnectionScreen(
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("כדי שהבוט לא יתנתק", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    "1. בטל אופטימיזציית סוללה לאפליקציה.\n" +
-                        "2. בסמסונג: הגדרות ← טיפול במכשיר ← סוללה ← מגבלות שימוש ברקע — " +
-                        "ודא שהאפליקציה לא ברשימת 'אפליקציות ישנות'.\n" +
-                        "3. אל תכבה התראות — ההתראה הקבועה היא מה שמחזיק את החיבור.",
+                    "1. לחץ על הכפתור למטה ובחר 'אפשר' / 'ללא הגבלה'.\n\n" +
+                        "2. בסמסונג, הדרך הבטוחה: לחץ 'הגדרות אפליקציה' ← סוללה ← " +
+                        "בחר 'ללא הגבלה'.\n\n" +
+                        "3. ובנוסף: הגדרות הטלפון ← טיפול במכשיר ← סוללה ← " +
+                        "מגבלות שימוש ברקע ← 'אפליקציות ישנות' — ודא ש-BotWhatsApp " +
+                        "לא ברשימה הזו.\n\n" +
+                        "4. אל תכבה את ההתראה הקבועה — היא מה שמחזיק את החיבור.",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

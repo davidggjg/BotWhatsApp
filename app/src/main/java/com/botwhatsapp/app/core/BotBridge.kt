@@ -168,6 +168,12 @@ object BotBridge : EventHandler {
 
     override fun onStatus(state: String, detail: String) {
         _stateDetail.value = detail
+        // "degraded" means the socket is struggling but not down; keep the
+        // current state and just warn, so the UI does not flap.
+        if (state == "degraded") {
+            LogStore.warn(detail)
+            return
+        }
         _state.value = when (state) {
             "connecting" -> ConnState.CONNECTING
             "connected" -> ConnState.CONNECTED

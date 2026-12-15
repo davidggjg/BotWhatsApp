@@ -49,13 +49,15 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
 
         Section("הרשאות הפעלה") {
             SwitchRow("רק אני יכול להפעיל פקודות", settings.ownerOnly, scope) { settings.setOwnerOnly(it) }
+            SwitchRow("להגיב גם בקבוצות", settings.respondInGroups, scope) { settings.setRespondInGroups(it) }
             TextRow(
                 label = "מספרים נוספים שמורשים (מופרדים בפסיק)",
                 flow = settings.allowlist,
                 scope = scope,
             ) { settings.setAllowlist(it) }
             Text(
-                "בלי רשימה זו, כשהאפשרות למעלה דולקת, רק הודעות מהמספר שלך מפעילות פקודות.",
+                "ברירת המחדל: רק הודעות ממך מפעילות פקודות, ובקבוצות הבוט שותק לגמרי. " +
+                    "כדי לאפשר למישהו אחר, הוסף את מספרו למעלה וכבה את המתג הראשון.",
                 style = MaterialTheme.typography.bodySmall,
             )
         }

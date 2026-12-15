@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"go.mau.fi/whatsmeow"
@@ -306,6 +307,8 @@ func initAuxTables(ctx context.Context, db *sql.DB) error {
 	return err
 }
 
+var cacheWrites atomic.Uint64
+
 func (s *bridgeState) cacheMessage(evt *events.Message) {
 	s.mu.Lock()
 	db := s.db
@@ -313,7 +316,14 @@ func (s *bridgeState) cacheMessage(evt *events.Message) {
 	if db == nil {
 		return
 	}
-	raw, err := proto.Marshal(unwrap(evt.Message))
+	// Only media messages need caching: the cache exists so media can be
+	// downloaded later. Storing every text message as well meant a database
+	// write per message, which is pure overhead during a history sync.
+	msg := unwrap(evt.Message)
+	if mediaType, _, _, _, _, _ := describeMedia(msg); mediaType == "" {
+		return
+	}
+	raw, err := proto.Marshal(msg)
 	if err != nil {
 		return
 	}
@@ -323,8 +333,10 @@ func (s *bridgeState) cacheMessage(evt *events.Message) {
 		 VALUES (?, ?, ?, ?, ?)`,
 		evt.Info.ID, evt.Info.Chat.String(), evt.Info.Sender.String(), raw, now,
 	)
-	// Keep the cache bounded: drop anything older than 14 days.
-	_, _ = db.Exec(`DELETE FROM bot_message_cache WHERE created < ?`, now-14*24*3600)
+	// Prune every 200th write instead of on every message.
+	if cacheWrites.Add(1)%200 == 0 {
+		_, _ = db.Exec(`DELETE FROM bot_message_cache WHERE created < ?`, now-14*24*3600)
+	}
 }
 
 func loadCachedProto(msgID string) *waE2E.Message {

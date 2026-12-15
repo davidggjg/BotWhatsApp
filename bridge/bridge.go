@@ -326,6 +326,21 @@ func (s *bridgeState) dispatch(evt interface{}) {
 		h.OnStatus("logged_out", v.Reason.String())
 	case *events.ConnectFailure:
 		h.OnStatus("error", fmt.Sprintf("connect failure: %s %s", v.Reason.String(), v.Message))
+	case *events.KeepAliveTimeout:
+		// whatsmeow only forces a reconnect after 3 minutes of failures, which
+		// is far too slow on a phone that switches networks. Nudge it sooner.
+		h.OnStatus("degraded", fmt.Sprintf("keepalive failed %d time(s)", v.ErrorCount))
+		if v.ErrorCount >= 2 {
+			s.mu.Lock()
+			cli := s.client
+			s.mu.Unlock()
+			if cli != nil {
+				h.OnLog("warn", "forcing reconnect after repeated keepalive failures")
+				go cli.ResetConnection()
+			}
+		}
+	case *events.KeepAliveRestored:
+		h.OnStatus("connected", "keepalive restored")
 	case *events.ClientOutdated:
 		h.OnStatus("error", "client outdated: the bridge needs a whatsmeow update")
 	case *events.TemporaryBan:

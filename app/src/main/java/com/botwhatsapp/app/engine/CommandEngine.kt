@@ -30,11 +30,31 @@ class CommandEngine(private val context: Context) {
     private var actionDay = today()
 
     suspend fun handle(msg: IncomingMessage) {
-        if (!settings.botEnabled.first()) return
+        // Every incoming message is logged, so when the bot stays silent the
+        // Logs tab shows whether the message arrived at all and why it did not
+        // match.
+        LogStore.info(
+            "msg ← chat=${msg.chat} fromMe=${msg.fromMe} group=${msg.isGroup} " +
+                "self=${msg.isSelfChat} reply=${msg.quotedId.isNotEmpty()} " +
+                "media=${msg.mediaType.ifEmpty { "-" }} text=\"${msg.body.take(40)}\"",
+        )
+
+        if (!settings.botEnabled.first()) {
+            LogStore.warn("bot is switched off in Settings")
+            return
+        }
         if (msg.body.isBlank() && msg.quotedId.isEmpty()) return
 
-        val matches = store.commands.value.filter { it.enabled && matches(it, msg) }
-        if (matches.isEmpty()) return
+        val all = store.commands.value
+        val enabled = all.filter { it.enabled }
+        val matches = enabled.filter { matches(it, msg) }
+        if (matches.isEmpty()) {
+            LogStore.info(
+                "no command matched (${enabled.size} enabled of ${all.size})" +
+                    if (enabled.isEmpty()) " — add one in the Commands tab" else "",
+            )
+            return
+        }
 
         if (!consumeDailyBudget()) {
             LogStore.warn("daily action limit reached, skipping command")
@@ -67,8 +87,15 @@ class CommandEngine(private val context: Context) {
     // -----------------------------------------------------------------
 
     private suspend fun matches(cmd: Command, msg: IncomingMessage): Boolean {
+        if (msg.isGroup && !settings.respondInGroups.first()) {
+            LogStore.info("'${cmd.name}': groups are switched off in Settings")
+            return false
+        }
         if (!scopeAllows(cmd, msg)) return false
-        if (!senderAllowed(cmd, msg)) return false
+        if (!senderAllowed(cmd, msg)) {
+            LogStore.info("'${cmd.name}': sender ${msg.senderUser} is not allowed")
+            return false
+        }
         if (cmd.requireReply && msg.quotedId.isEmpty()) return false
 
         val body = msg.body.trim()

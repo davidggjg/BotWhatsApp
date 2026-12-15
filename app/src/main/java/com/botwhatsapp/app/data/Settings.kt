@@ -18,6 +18,7 @@ class Settings(private val context: Context) {
         val BOT_ENABLED = booleanPreferencesKey("bot_enabled")
         val AUTO_START = booleanPreferencesKey("auto_start_on_boot")
         val OWNER_ONLY = booleanPreferencesKey("owner_only_global")
+        val RESPOND_IN_GROUPS = booleanPreferencesKey("respond_in_groups")
         val ALLOWLIST = stringPreferencesKey("allowlist")
         val GROQ_KEY = stringPreferencesKey("groq_api_key")
         val GROQ_STT_MODEL = stringPreferencesKey("groq_stt_model")
@@ -33,6 +34,12 @@ class Settings(private val context: Context) {
 
     /** When true, only the linked account itself can trigger any command. */
     val ownerOnly: Flow<Boolean> = context.dataStore.data.map { it[Keys.OWNER_ONLY] ?: true }
+
+    /**
+     * Master switch for group chats. Off by default: the bot stays completely
+     * silent in groups until this is turned on, whatever a command's scope says.
+     */
+    val respondInGroups: Flow<Boolean> = context.dataStore.data.map { it[Keys.RESPOND_IN_GROUPS] ?: false }
 
     /** Comma-separated phone numbers additionally allowed to trigger commands. */
     val allowlist: Flow<String> = context.dataStore.data.map { it[Keys.ALLOWLIST] ?: "" }
@@ -54,6 +61,7 @@ class Settings(private val context: Context) {
     suspend fun setBotEnabled(value: Boolean) = put(Keys.BOT_ENABLED, value)
     suspend fun setAutoStartOnBoot(value: Boolean) = put(Keys.AUTO_START, value)
     suspend fun setOwnerOnly(value: Boolean) = put(Keys.OWNER_ONLY, value)
+    suspend fun setRespondInGroups(value: Boolean) = put(Keys.RESPOND_IN_GROUPS, value)
     suspend fun setAllowlist(value: String) = put(Keys.ALLOWLIST, value)
     suspend fun setGroqApiKey(value: String) = put(Keys.GROQ_KEY, value)
     suspend fun setGroqSttModel(value: String) = put(Keys.GROQ_STT_MODEL, value)

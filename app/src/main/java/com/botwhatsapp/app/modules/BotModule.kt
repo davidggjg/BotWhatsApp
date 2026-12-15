@@ -67,6 +67,15 @@ sealed interface ModuleSetting {
         override val help: String = "",
         val default: Int,
     ) : ModuleSetting
+
+    /** A button rather than a value: returns the line to show afterwards. */
+    data class Action(
+        override val key: String,
+        override val label: String,
+        override val help: String = "",
+        val button: String,
+        val run: suspend () -> String,
+    ) : ModuleSetting
 }
 
 /** What a module is handed: its own storage, the shared settings, and sending. */

@@ -16,6 +16,7 @@ class ModuleRegistry(private val android: Context) {
 
     val modules: List<BotModule> = listOf(
         CommandsModule(android),
+        DeletedMessagesModule(),
         AutoReplyModule(),
     )
 

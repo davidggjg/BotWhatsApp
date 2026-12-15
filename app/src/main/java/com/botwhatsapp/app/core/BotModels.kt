@@ -33,6 +33,10 @@ data class IncomingMessage(
     val quotedText: String = "",
     val quotedSender: String = "",
     val quotedMediaType: String = "",
+    /** True when this message is a deletion of another one. */
+    val isRevoke: Boolean = false,
+    /** The message this one deletes, when [isRevoke]. */
+    val revokedId: String = "",
     val urls: List<String> = emptyList(),
 ) {
     /** The message body a command should match against. */

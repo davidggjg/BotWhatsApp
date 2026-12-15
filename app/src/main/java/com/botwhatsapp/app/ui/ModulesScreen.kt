@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -145,6 +146,22 @@ private fun SettingRow(module: BotModule, setting: ModuleSetting) {
                     minLines = if (setting.multiline) 2 else 1,
                     modifier = Modifier.fillMaxWidth(),
                 )
+            }
+        }
+
+        is ModuleSetting.Action -> {
+            var result by remember(module.id, setting.key) { mutableStateOf("") }
+            Column {
+                Text(setting.label, style = MaterialTheme.typography.bodyMedium)
+                if (setting.help.isNotBlank()) {
+                    Text(setting.help, style = MaterialTheme.typography.bodySmall)
+                }
+                Button(onClick = {
+                    scope.launch { result = runCatching { setting.run() }.getOrElse { "נכשל: ${it.message}" } }
+                }) { Text(setting.button) }
+                if (result.isNotBlank()) {
+                    Text(result, style = MaterialTheme.typography.bodySmall)
+                }
             }
         }
 

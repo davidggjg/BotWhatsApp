@@ -407,8 +407,11 @@ func buildMessageJSON(evt *events.Message) map[string]any {
 	text, caption := extractText(msg)
 	mediaType, mimeType, fileName, fileLength, seconds, isVoice := describeMedia(msg)
 	quotedID, quotedText, quotedSender, quotedMediaType := extractQuoted(msg)
+	revokedID := extractRevoke(evt)
 
 	return map[string]any{
+		"isRevoke":        revokedID != "",
+		"revokedId":       revokedID,
 		"id":              evt.Info.ID,
 		"chat":            evt.Info.Chat.String(),
 		"chatUser":        evt.Info.Chat.User,
@@ -477,6 +480,22 @@ func unwrap(msg *waE2E.Message) *waE2E.Message {
 		}
 	}
 	return msg
+}
+
+// extractRevoke returns the ID of the message this one deletes, if it is a
+// deletion at all. WhatsApp sends a deletion as an ordinary message carrying a
+// protocol message of type REVOKE, which names the message being removed.
+func extractRevoke(evt *events.Message) string {
+	pm := evt.Message.GetProtocolMessage()
+	if pm == nil {
+		if inner := evt.Message.GetDeviceSentMessage().GetMessage(); inner != nil {
+			pm = inner.GetProtocolMessage()
+		}
+	}
+	if pm == nil || pm.GetType() != waE2E.ProtocolMessage_REVOKE {
+		return ""
+	}
+	return pm.GetKey().GetID()
 }
 
 func extractText(msg *waE2E.Message) (text string, caption string) {

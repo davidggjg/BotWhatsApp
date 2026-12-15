@@ -336,7 +336,7 @@ class CommandEngine(private val context: Context) {
             return
         }
         val where = if (msg.isGroup) msg.chat else msg.chatUser
-        BotBridge.sendText(self, "$text\n\n_מהשיחה עם $where_")
+        BotBridge.sendText(self, "$text\n\n_מהשיחה עם ${where}_")
             .onFailure { LogStore.error("could not report to the self chat: ${it.message}") }
     }
 

@@ -8,6 +8,7 @@ import com.botwhatsapp.app.core.LogStore
 import com.botwhatsapp.app.data.ActionType
 import com.botwhatsapp.app.data.Command
 import com.botwhatsapp.app.data.MatchType
+import com.botwhatsapp.app.data.Reminder
 import com.botwhatsapp.app.data.Scope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -80,7 +81,7 @@ class CommandEngine(private val context: Context) {
         runCatching { execute(command, msg) }
             .onFailure {
                 LogStore.error("'${command.name}' failed: ${it.message}")
-                reply(msg, "⚠️ ${command.name}: ${it.message}")
+                report(msg, "⚠️ ${command.name}: ${it.message}", "❌")
             }
     }
 
@@ -200,6 +201,8 @@ class CommandEngine(private val context: Context) {
                 reply(msg, spec)
             }
 
+            ActionType.REMIND -> remind(cmd, msg)
+
             ActionType.DOWNLOAD -> {
                 val url = msg.urls.firstOrNull()
                     ?: throw IllegalStateException("לא מצאתי קישור בהודעה הזו או בהודעה שהגבת עליה")
@@ -208,7 +211,7 @@ class CommandEngine(private val context: Context) {
                 } else {
                     Downloader.Mode.VIDEO
                 }
-                reply(msg, "⏳ מוריד…")
+                acknowledge(msg, "⏳ מוריד…", "⏳")
                 val result = Downloader(context).download(url, mode, settings.maxUploadMb.first())
                 try {
                     sendTyping(msg, "composing")
@@ -220,12 +223,59 @@ class CommandEngine(private val context: Context) {
                         replyToId = msg.id,
                         replyToSender = msg.sender,
                     ).getOrThrow()
+                    clearReaction(msg)
                 } finally {
                     result.directory.deleteRecursively()
                 }
             }
         }
     }
+
+    /**
+     * Stores a reminder and arms its alarm. The reminder itself is delivered to
+     * the user's own chat, never back into the conversation it was set from —
+     * the other person in that chat has no part in it.
+     */
+    private suspend fun remind(cmd: Command, msg: IncomingMessage) {
+        val argument = cmd.argumentOf(msg.body)
+        val parsed = TimeParser.parse(argument)
+        val dueAt = parsed?.atMillis ?: defaultReminderTime()
+        val note = parsed?.remainder.orEmpty()
+            .ifBlank { msg.quotedText }
+            .ifBlank { argument }
+            .take(1000)
+        val source = when {
+            msg.isSelfChat || msg.isGroup -> ""
+            else -> msg.chatUser
+        }
+        val reminder = BotApp.reminders.add(
+            Reminder(
+                text = note,
+                sourceChat = msg.chat,
+                sourceName = source,
+                link = msg.effectiveUrls.firstOrNull().orEmpty(),
+                dueAt = dueAt,
+            ),
+        )
+        ReminderScheduler.schedule(context, reminder)
+        LogStore.info("reminder ${reminder.id} set for ${TimeParser.describe(dueAt)}")
+
+        val confirmation = buildString {
+            append("⏰ אזכיר לך ${TimeParser.describe(dueAt)}")
+            if (note.isNotBlank()) append("\n“${note.take(80)}”")
+            if (parsed == null) append("\n_(לא זיהיתי שעה בהודעה, אז קבעתי למחר בבוקר)_")
+        }
+        report(msg, confirmation, "⏰")
+    }
+
+    /** No time named in the message: tomorrow morning. */
+    private fun defaultReminderTime(): Long = java.util.Calendar.getInstance().apply {
+        add(java.util.Calendar.DAY_OF_YEAR, 1)
+        set(java.util.Calendar.HOUR_OF_DAY, 9)
+        set(java.util.Calendar.MINUTE, 0)
+        set(java.util.Calendar.SECOND, 0)
+        set(java.util.Calendar.MILLISECOND, 0)
+    }.timeInMillis
 
     private suspend fun forward(msg: IncomingMessage, targets: List<String>) {
         for (target in targets) {
@@ -258,6 +308,46 @@ class CommandEngine(private val context: Context) {
 
     private suspend fun sendTyping(msg: IncomingMessage, state: String) {
         if (settings.showTyping.first()) BotBridge.setPresence(msg.chat, state)
+    }
+
+    /**
+     * Confirms that the bot is working on something. In the user's own chat
+     * that is a message; in a chat with someone else it is only a reaction on
+     * the command, so the other person does not watch the bot think out loud.
+     */
+    private suspend fun acknowledge(msg: IncomingMessage, text: String, emoji: String) {
+        if (msg.isSelfChat) reply(msg, text) else react(msg, emoji)
+    }
+
+    /**
+     * Says something only the user should see. In their own chat it is a
+     * reply; elsewhere it is a reaction on the command plus a message in their
+     * own chat, so nothing lands in someone else's conversation.
+     */
+    private suspend fun report(msg: IncomingMessage, text: String, emoji: String) {
+        if (msg.isSelfChat) {
+            reply(msg, text)
+            return
+        }
+        react(msg, emoji)
+        val self = BotBridge.selfChatJid()
+        if (self.isBlank()) {
+            LogStore.warn("no self-chat address yet; reported only in the log: $text")
+            return
+        }
+        val where = if (msg.isGroup) msg.chat else msg.chatUser
+        BotBridge.sendText(self, "$text\n\n_מהשיחה עם $where_")
+            .onFailure { LogStore.error("could not report to the self chat: ${it.message}") }
+    }
+
+    private suspend fun react(msg: IncomingMessage, emoji: String) {
+        BotBridge.react(msg.chat, msg.id, msg.sender, emoji)
+            .onFailure { LogStore.warn("reaction failed: ${it.message}") }
+    }
+
+    /** An empty reaction removes the one already on the message. */
+    private suspend fun clearReaction(msg: IncomingMessage) {
+        if (!msg.isSelfChat) runCatching { react(msg, "") }
     }
 
     private suspend fun reply(msg: IncomingMessage, text: String) {

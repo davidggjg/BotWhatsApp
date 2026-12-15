@@ -34,8 +34,14 @@ enum class ActionType {
     /** Forward this message to the chats listed in [Command.payload]. */
     FORWARD,
 
-    /** Set an alarm / reminder parsed from the message. */
+    /** Set a clock alarm on the phone, parsed from the message. */
     ALARM,
+
+    /**
+     * Remember this (or the replied-to) message and send it back to the user's
+     * own chat at the time named in the message.
+     */
+    REMIND,
 }
 
 /**

@@ -277,6 +277,7 @@ internal fun actionLabel(action: ActionType) = when (action) {
     ActionType.TRANSCRIBE_AND_SPEAK -> "תמלול + הקראה"
     ActionType.FORWARD -> "העבר לצ'אט אחר"
     ActionType.ALARM -> "קבע התראה"
+    ActionType.REMIND -> "תזכורת"
 }
 
 private fun payloadLabel(action: ActionType) = when (action) {

@@ -57,6 +57,10 @@
         </service>
 
         <receiver
+            android:name=".service.ReminderReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".service.BootReceiver"
             android:exported="true"
             android:directBootAware="false">

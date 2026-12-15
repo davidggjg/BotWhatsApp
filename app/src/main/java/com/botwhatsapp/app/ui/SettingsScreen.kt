@@ -28,6 +28,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.botwhatsapp.app.BotApp
 import com.botwhatsapp.app.engine.Downloader
+import com.botwhatsapp.app.engine.ReminderScheduler
+import com.botwhatsapp.app.engine.TimeParser
 import com.botwhatsapp.app.engine.YtDlpUpgrade
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -112,6 +114,37 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
                 style = MaterialTheme.typography.bodySmall,
             )
             if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodySmall)
+        }
+
+        Section("תזכורות") {
+            val pending by BotApp.reminders.pending.collectAsState()
+            val context = LocalContext.current
+            if (pending.isEmpty()) {
+                Text(
+                    "אין תזכורות ממתינות. בצ'אט אפשר להגיב להודעה עם “תזכיר לי מחר ב-9” " +
+                        "או “תזכיר לי בעוד שעתיים”, והתזכורת תגיע להודעות השמורות שלך.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            pending.forEach { reminder ->
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(TimeParser.describe(reminder.dueAt), style = MaterialTheme.typography.bodyMedium)
+                        val detail = reminder.text.ifBlank { reminder.link }
+                        if (detail.isNotBlank()) {
+                            Text(detail.take(80), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    Button(onClick = {
+                        ReminderScheduler.cancel(context, reminder.id)
+                        BotApp.reminders.delete(reminder.id)
+                    }) { Text("בטל") }
+                }
+            }
         }
 
         Section("מגבלות") {

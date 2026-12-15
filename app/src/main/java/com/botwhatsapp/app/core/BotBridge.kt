@@ -94,6 +94,12 @@ object BotBridge : EventHandler {
 
     fun isLoggedIn(): Boolean = runCatching { Bridge.isLoggedIn() }.getOrDefault(false)
 
+    /**
+     * The user's own "Message yourself" chat — where the bot reports anything
+     * that should not land in someone else's conversation.
+     */
+    fun selfChatJid(): String = runCatching { Bridge.selfChatJID() }.getOrDefault("")
+
     // -----------------------------------------------------------------
     // Sending
     // -----------------------------------------------------------------

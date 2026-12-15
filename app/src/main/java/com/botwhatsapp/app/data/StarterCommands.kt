@@ -11,7 +11,7 @@ object StarterCommands {
      * Bumped when commands are added. Existing installs then receive only the
      * ones they do not already have, matched by trigger.
      */
-    const val VERSION = 2
+    const val VERSION = 3
 
     fun all(): List<Command> = listOf(
         Command(
@@ -52,6 +52,13 @@ object StarterCommands {
             scope = Scope.ALL_CHATS,
             action = ActionType.DOWNLOAD,
             options = "audio",
+        ),
+        Command(
+            name = "תזכורת",
+            trigger = "תזכיר לי",
+            matchType = MatchType.PREFIX,
+            scope = Scope.ALL_CHATS,
+            action = ActionType.REMIND,
         ),
         Command(
             name = "תמלול והקראה",

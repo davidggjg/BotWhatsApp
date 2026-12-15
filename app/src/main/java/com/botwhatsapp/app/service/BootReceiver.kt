@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import com.botwhatsapp.app.BotApp
 import com.botwhatsapp.app.core.LogStore
+import com.botwhatsapp.app.engine.ReminderScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -17,6 +18,7 @@ class BootReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.Default).launch {
             try {
+                ReminderScheduler.rescheduleAll(context)
                 if (BotApp.settings.autoStartOnBoot.first() && BotApp.settings.botEnabled.first()) {
                     LogStore.info("auto-starting after ${intent.action}")
                     BotService.start(context)

@@ -5,8 +5,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import com.botwhatsapp.app.core.BotBridge
 import com.botwhatsapp.app.data.CommandStore
+import com.botwhatsapp.app.data.ReminderStore
 import com.botwhatsapp.app.data.Settings
 import com.botwhatsapp.app.data.StarterCommands
+import com.botwhatsapp.app.engine.ReminderScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -20,9 +22,13 @@ class BotApp : Application() {
         instance = this
         settings = Settings(this)
         commands = CommandStore(this)
+        reminders = ReminderStore(this)
         createChannels()
         BotBridge.attach(this)
         seedStarterCommands()
+        // Alarms are lost on reboot and on a force-stop, so re-arm on every start.
+        reminders.prune()
+        ReminderScheduler.rescheduleAll(this)
     }
 
     /** Creates the ready-made commands, adding only ones not already present. */
@@ -67,6 +73,8 @@ class BotApp : Application() {
         lateinit var settings: Settings
             private set
         lateinit var commands: CommandStore
+            private set
+        lateinit var reminders: ReminderStore
             private set
     }
 }

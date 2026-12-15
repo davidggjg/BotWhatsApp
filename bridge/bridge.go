@@ -221,6 +221,17 @@ func OwnJID() string {
 	return cli.Store.ID.String()
 }
 
+// SelfChatJID returns the JID of the user's own "Message yourself" chat, or
+// empty if not linked. Unlike OwnJID it has no device suffix, so it can be
+// used as a destination.
+func SelfChatJID() string {
+	cli, err := requireClient()
+	if err != nil || cli.Store.ID == nil {
+		return ""
+	}
+	return cli.Store.ID.ToNonAD().String()
+}
+
 // LastQR returns the most recent QR payload, for UI that attaches late.
 func LastQR() string {
 	st.mu.Lock()

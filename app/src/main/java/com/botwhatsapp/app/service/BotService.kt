@@ -18,6 +18,7 @@ import com.botwhatsapp.app.core.BotBridge
 import com.botwhatsapp.app.core.ConnState
 import com.botwhatsapp.app.core.LogStore
 import com.botwhatsapp.app.engine.CommandEngine
+import com.botwhatsapp.app.engine.ReminderScheduler
 import com.botwhatsapp.app.ui.MainActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -65,6 +66,13 @@ class BotService : Service() {
             }
 
             ACTION_RECONNECT -> scope.launch { restartBridge() }
+
+            ACTION_DELIVER_REMINDER -> {
+                val id = intent.getLongExtra(EXTRA_REMINDER_ID, 0)
+                BotApp.reminders.byId(id)?.let { reminder ->
+                    scope.launch { ReminderScheduler.sendToSelfChat(reminder) }
+                }
+            }
         }
 
         if (started.compareAndSet(false, true)) {
@@ -197,6 +205,8 @@ class BotService : Service() {
         private const val ALERT_ID = 1002
         const val ACTION_STOP = "com.botwhatsapp.app.STOP"
         const val ACTION_RECONNECT = "com.botwhatsapp.app.RECONNECT"
+        const val ACTION_DELIVER_REMINDER = "com.botwhatsapp.app.DELIVER_REMINDER"
+        const val EXTRA_REMINDER_ID = "reminder_id"
 
         fun start(context: Context) {
             val intent = Intent(context, BotService::class.java)
@@ -211,6 +221,21 @@ class BotService : Service() {
             context.startForegroundService(
                 Intent(context, BotService::class.java).setAction(ACTION_RECONNECT),
             )
+        }
+
+        /**
+         * Asks the running service to put a fired reminder into the user's own
+         * WhatsApp chat. An exact alarm grants a short background-start window,
+         * so this is allowed even if the service is not running.
+         */
+        fun deliverReminder(context: Context, id: Long) {
+            runCatching {
+                context.startForegroundService(
+                    Intent(context, BotService::class.java)
+                        .setAction(ACTION_DELIVER_REMINDER)
+                        .putExtra(EXTRA_REMINDER_ID, id),
+                )
+            }
         }
 
         fun stop(context: Context) {

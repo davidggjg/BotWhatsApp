@@ -42,6 +42,11 @@ enum class ActionType {
      * own chat at the time named in the message.
      */
     REMIND,
+
+    /**
+     * Send a message into this same chat at the time named, instead of now.
+     */
+    SCHEDULE,
 }
 
 /**

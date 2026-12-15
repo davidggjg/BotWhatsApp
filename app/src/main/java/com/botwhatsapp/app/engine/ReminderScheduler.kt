@@ -75,8 +75,13 @@ object ReminderScheduler {
         }
     }
 
-    /** Posts the notification. Safe to call from a broadcast receiver. */
+    /**
+     * Posts the notification. Safe to call from a broadcast receiver. A message
+     * scheduled into someone else's chat is not announced on the phone: it is
+     * something the user arranged to send, not something to be reminded of.
+     */
     fun postNotification(context: Context, reminder: Reminder) {
+        if (reminder.deliverTo.isNotBlank()) return
         val open = PendingIntent.getActivity(
             context,
             reminder.id.toInt(),
@@ -104,10 +109,21 @@ object ReminderScheduler {
     }
 
     /**
-     * Sends the reminder to the user's own WhatsApp chat. Waits a little for
-     * the connection, since the alarm may well have woken the phone up.
+     * Sends it where it belongs: the chat it was scheduled into, or the user's
+     * own chat for a plain reminder. Waits a little for the connection, since
+     * the alarm may well have woken the phone up.
      */
     suspend fun sendToSelfChat(reminder: Reminder) {
+        if (reminder.deliverTo.isNotBlank()) {
+            if (!awaitConnection()) {
+                LogStore.warn("scheduled message ${reminder.id}: not connected, not sent")
+                return
+            }
+            BotBridge.sendText(reminder.deliverTo, reminder.text)
+                .onFailure { LogStore.error("scheduled message ${reminder.id}: ${it.message}") }
+                .onSuccess { LogStore.info("scheduled message ${reminder.id} sent") }
+            return
+        }
         val chat = awaitSelfChat() ?: run {
             LogStore.warn("reminder ${reminder.id}: not connected, notification only")
             return
@@ -131,6 +147,14 @@ object ReminderScheduler {
             delay(2_000)
         }
         return null
+    }
+
+    private suspend fun awaitConnection(): Boolean {
+        repeat(30) {
+            if (BotBridge.isConnected()) return true
+            delay(2_000)
+        }
+        return false
     }
 
     private const val NOTIFICATION_BASE = 2000

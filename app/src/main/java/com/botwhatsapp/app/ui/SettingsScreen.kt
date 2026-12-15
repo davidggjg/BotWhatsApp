@@ -130,8 +130,8 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
             val context = LocalContext.current
             if (pending.isEmpty()) {
                 Text(
-                    "אין תזכורות ממתינות. בצ'אט אפשר להגיב להודעה עם “תזכיר לי מחר ב-9” " +
-                        "או “תזכיר לי בעוד שעתיים”, והתזכורת תגיע להודעות השמורות שלך.",
+                    "אין כלום בהמתנה. בצ'אט: “תזכיר לי מחר ב-9” מגיע אליך להודעות השמורות, " +
+                        "ו“תזמן מחר ב-9 היי” נשלח לאותו צ'אט בזמן שקבעת.",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -142,7 +142,11 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(TimeParser.describe(reminder.dueAt), style = MaterialTheme.typography.bodyMedium)
+                        val kind = if (reminder.deliverTo.isNotBlank()) "📨" else "⏰"
+                        Text(
+                            "$kind ${TimeParser.describe(reminder.dueAt)}",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
                         val detail = reminder.text.ifBlank { reminder.link }
                         if (detail.isNotBlank()) {
                             Text(detail.take(80), style = MaterialTheme.typography.bodySmall)

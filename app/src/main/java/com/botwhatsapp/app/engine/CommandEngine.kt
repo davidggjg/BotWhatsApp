@@ -224,6 +224,8 @@ class CommandEngine(private val context: Context) {
 
             ActionType.REMIND -> remind(cmd, msg)
 
+            ActionType.SCHEDULE -> schedule(cmd, msg)
+
             ActionType.DOWNLOAD -> {
                 val url = msg.urls.firstOrNull()
                     ?: throw IllegalStateException("לא מצאתי קישור בהודעה הזו או בהודעה שהגבת עליה")
@@ -288,6 +290,35 @@ class CommandEngine(private val context: Context) {
             if (parsed == null) append("\n_(לא זיהיתי שעה בהודעה, אז קבעתי למחר בבוקר)_")
         }
         report(msg, confirmation, "⏰")
+    }
+
+    /**
+     * Sends a message into this same chat later. The chat is where the command
+     * was typed, so there is no contact to pick and nothing to get wrong.
+     */
+    private suspend fun schedule(cmd: Command, msg: IncomingMessage) {
+        val argument = cmd.argumentOf(msg.body)
+        val parsed = TimeParser.parse(argument)
+            ?: throw IllegalStateException("לא זיהיתי שעה — למשל: ${cmd.trigger} מחר ב-9 היי")
+        val text = parsed.remainder.ifBlank { msg.quotedText }
+        if (text.isBlank()) throw IllegalStateException("לא כתבת מה לשלוח")
+
+        val reminder = BotApp.reminders.add(
+            Reminder(
+                text = text,
+                sourceChat = msg.chat,
+                sourceName = if (msg.isSelfChat) "" else msg.chatUser,
+                deliverTo = msg.chat,
+                dueAt = parsed.atMillis,
+            ),
+        )
+        ReminderScheduler.schedule(context, reminder)
+        LogStore.info("scheduled message ${reminder.id} for ${TimeParser.describe(parsed.atMillis)}")
+        report(
+            msg,
+            "📨 אשלח לכאן ${TimeParser.describe(parsed.atMillis)}:\n“${text.take(80)}”",
+            "📨",
+        )
     }
 
     /** No time named in the message: tomorrow morning. */

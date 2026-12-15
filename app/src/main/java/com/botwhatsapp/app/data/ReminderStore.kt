@@ -21,6 +21,8 @@ data class Reminder(
     val sourceChat: String = "",
     val sourceName: String = "",
     val link: String = "",
+    /** Where it goes: empty means the user's own chat. */
+    val deliverTo: String = "",
     val dueAt: Long,
     val createdAt: Long = System.currentTimeMillis(),
     val fired: Boolean = false,
@@ -29,7 +31,7 @@ data class Reminder(
 /** Reminders live in their own small database, separate from the commands one. */
 class ReminderStore(context: Context) {
 
-    private val helper = object : SQLiteOpenHelper(context, "reminders.db", null, 1) {
+    private val helper = object : SQLiteOpenHelper(context, "reminders.db", null, 2) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL(
                 """
@@ -39,6 +41,7 @@ class ReminderStore(context: Context) {
                     source_chat TEXT NOT NULL DEFAULT '',
                     source_name TEXT NOT NULL DEFAULT '',
                     link TEXT NOT NULL DEFAULT '',
+                    deliver_to TEXT NOT NULL DEFAULT '',
                     due_at INTEGER NOT NULL,
                     created_at INTEGER NOT NULL,
                     fired INTEGER NOT NULL DEFAULT 0
@@ -47,7 +50,11 @@ class ReminderStore(context: Context) {
             )
         }
 
-        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+            if (oldVersion < 2) {
+                db.execSQL("ALTER TABLE reminders ADD COLUMN deliver_to TEXT NOT NULL DEFAULT ''")
+            }
+        }
     }
 
     private val _pending = MutableStateFlow<List<Reminder>>(emptyList())
@@ -72,6 +79,7 @@ class ReminderStore(context: Context) {
                 put("source_chat", reminder.sourceChat)
                 put("source_name", reminder.sourceName)
                 put("link", reminder.link)
+                put("deliver_to", reminder.deliverTo)
                 put("due_at", reminder.dueAt)
                 put("created_at", reminder.createdAt)
                 put("fired", if (reminder.fired) 1 else 0)
@@ -116,6 +124,7 @@ class ReminderStore(context: Context) {
                             sourceChat = c.getString(c.getColumnIndexOrThrow("source_chat")) ?: "",
                             sourceName = c.getString(c.getColumnIndexOrThrow("source_name")) ?: "",
                             link = c.getString(c.getColumnIndexOrThrow("link")) ?: "",
+                            deliverTo = c.getString(c.getColumnIndexOrThrow("deliver_to")) ?: "",
                             dueAt = c.getLong(c.getColumnIndexOrThrow("due_at")),
                             createdAt = c.getLong(c.getColumnIndexOrThrow("created_at")),
                             fired = c.getInt(c.getColumnIndexOrThrow("fired")) == 1,

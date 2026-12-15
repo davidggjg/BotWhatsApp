@@ -278,6 +278,7 @@ internal fun actionLabel(action: ActionType) = when (action) {
     ActionType.FORWARD -> "העבר לצ'אט אחר"
     ActionType.ALARM -> "קבע התראה"
     ActionType.REMIND -> "תזכורת"
+    ActionType.SCHEDULE -> "שליחה מתוזמנת"
 }
 
 private fun payloadLabel(action: ActionType) = when (action) {

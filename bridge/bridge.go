@@ -116,6 +116,13 @@ func Start(dataDir string, handler EventHandler) error {
 		return fmt.Errorf("get device: %w", err)
 	}
 
+	// WhatsApp closes a websocket that has been quiet for roughly 40 seconds
+	// with a 428. whatsmeow's own default picks a random 20-30s interval and
+	// then waits 10s for the reply, which lands right on that edge and is why
+	// keepalives were timing out about once a minute. Ping sooner.
+	whatsmeow.KeepAliveIntervalMin = 15 * time.Second
+	whatsmeow.KeepAliveIntervalMax = 25 * time.Second
+
 	client := whatsmeow.NewClient(device, logger)
 	client.EnableAutoReconnect = true
 	client.InitialAutoReconnect = true

@@ -20,6 +20,7 @@ class Settings(private val context: Context) {
         val AUTO_START = booleanPreferencesKey("auto_start_on_boot")
         val OWNER_ONLY = booleanPreferencesKey("owner_only_global")
         val RESPOND_IN_GROUPS = booleanPreferencesKey("respond_in_groups")
+        val TIKTOK_FALLBACK = booleanPreferencesKey("tiktok_fallback")
         val ALLOWLIST = stringPreferencesKey("allowlist")
         val GROQ_KEY = stringPreferencesKey("groq_api_key")
         val GROQ_STT_MODEL = stringPreferencesKey("groq_stt_model")
@@ -43,6 +44,9 @@ class Settings(private val context: Context) {
      * silent in groups until this is turned on, whatever a command's scope says.
      */
     val respondInGroups: Flow<Boolean> = context.dataStore.data.map { it[Keys.RESPOND_IN_GROUPS] ?: false }
+
+    /** Use a public TikTok resolver when yt-dlp cannot extract the video. */
+    val tiktokFallback: Flow<Boolean> = context.dataStore.data.map { it[Keys.TIKTOK_FALLBACK] ?: true }
 
     /** Comma-separated phone numbers additionally allowed to trigger commands. */
     val allowlist: Flow<String> = context.dataStore.data.map { it[Keys.ALLOWLIST] ?: "" }
@@ -71,6 +75,8 @@ class Settings(private val context: Context) {
     suspend fun setAutoStartOnBoot(value: Boolean) = put(Keys.AUTO_START, value)
     suspend fun setOwnerOnly(value: Boolean) = put(Keys.OWNER_ONLY, value)
     suspend fun setRespondInGroups(value: Boolean) = put(Keys.RESPOND_IN_GROUPS, value)
+
+    suspend fun setTiktokFallback(value: Boolean) = put(Keys.TIKTOK_FALLBACK, value)
     suspend fun setAllowlist(value: String) = put(Keys.ALLOWLIST, value)
     suspend fun setGroqApiKey(value: String) = put(Keys.GROQ_KEY, value)
     suspend fun setGroqSttModel(value: String) = put(Keys.GROQ_STT_MODEL, value)

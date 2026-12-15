@@ -108,6 +108,15 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
                     }
                 },
             ) { Text("עדכן עכשיו") }
+            SwitchRow("גיבוי להורדות מטיקטוק", settings.tiktokFallback, scope) {
+                settings.setTiktokFallback(it)
+            }
+            Text(
+                "כשטיקטוק משנה את האתר ו-yt-dlp נכשל, הקישור נשלח לשירות חיצוני " +
+                    "(tikwm.com) שמחזיר קישור ישיר לסרטון. רק הקישור לסרטון נשלח, " +
+                    "ורק אחרי כישלון. אפשר לכבות.",
+                style = MaterialTheme.typography.bodySmall,
+            )
             val installed = remember { YtDlpUpgrade(context).installedVersion() }
             Text(
                 installed?.let { "גרסה מותקנת: $it" } ?: "משתמש בגרסה המובנית",

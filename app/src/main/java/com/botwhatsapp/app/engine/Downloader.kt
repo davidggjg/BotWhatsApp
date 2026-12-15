@@ -32,33 +32,28 @@ class Downloader(private val context: Context) {
     private val upgrade = YtDlpUpgrade(context)
 
     suspend fun download(url: String, mode: Mode, maxMb: Int): Result = withContext(Dispatchers.IO) {
-        prepareEngine()
-
         val target = File(BotBridge.workDir, "dl_${System.currentTimeMillis()}").apply { mkdirs() }
-        val request = YtDlpRequest(url)
-            .setOutputTemplate(File(target, "%(title).70s.%(ext)s").absolutePath)
-            .addOption("--no-playlist")
-            .addOption("--restrict-filenames")
-            .addOption("-f", formatFor(mode, maxMb))
-
-        LogStore.info("yt-dlp: ${mode.name.lowercase()} ← $url")
-
-        val response = try {
-            YtDlp.execute(request) { progress, _, _ ->
-                // Progress arrives very frequently; only note the milestones.
-                val step = progress.toInt()
-                if (step > 0 && step % 25 == 0) LogStore.info("yt-dlp: $step%")
+        try {
+            runYtDlp(url, mode, maxMb, target)
+        } catch (failure: Exception) {
+            val fallback = TikTokFallback()
+            val allowed = mode == Mode.VIDEO &&
+                fallback.handles(url) &&
+                BotApp.settings.tiktokFallback.first()
+            if (!allowed) {
+                target.deleteRecursively()
+                throw failure
             }
-        } catch (e: Exception) {
+            LogStore.warn("yt-dlp failed (${failure.message}); trying the TikTok resolver")
             target.deleteRecursively()
-            throw IllegalStateException(friendlyError(e.message.orEmpty()))
-        }
-
-        if (!response.isSuccess) {
-            val detail = response.errorOutput.orEmpty().ifBlank { response.output.orEmpty() }
-            LogStore.error("yt-dlp exit ${response.exitCode}: ${detail.take(400)}")
-            target.deleteRecursively()
-            throw IllegalStateException(friendlyError(detail))
+            target.mkdirs()
+            try {
+                fallback.download(url, target, maxMb)
+            } catch (second: Exception) {
+                target.deleteRecursively()
+                // The first failure is the one that explains the problem.
+                throw IllegalStateException(failure.message ?: second.message)
+            }
         }
 
         val file = target.listFiles()
@@ -76,8 +71,36 @@ class Downloader(private val context: Context) {
             throw IllegalStateException("$name שוקל ${sizeMb}MB, מעל המגבלה של ${maxMb}MB")
         }
 
-        LogStore.info("yt-dlp: ${file.name} (${sizeMb}MB)")
+        LogStore.info("download ready: ${file.name} (${sizeMb}MB)")
         Result(file = file, directory = target, title = file.nameWithoutExtension)
+    }
+
+    private suspend fun runYtDlp(url: String, mode: Mode, maxMb: Int, target: File) {
+        prepareEngine()
+
+        val request = YtDlpRequest(url)
+            .setOutputTemplate(File(target, "%(title).70s.%(ext)s").absolutePath)
+            .addOption("--no-playlist")
+            .addOption("--restrict-filenames")
+            .addOption("-f", formatFor(mode, maxMb))
+
+        LogStore.info("yt-dlp: ${mode.name.lowercase()} ← $url")
+
+        val response = try {
+            YtDlp.execute(request) { progress, _, _ ->
+                // Progress arrives very frequently; only note the milestones.
+                val step = progress.toInt()
+                if (step > 0 && step % 25 == 0) LogStore.info("yt-dlp: $step%")
+            }
+        } catch (e: Exception) {
+            throw IllegalStateException(friendlyError(e.message.orEmpty()))
+        }
+
+        if (!response.isSuccess) {
+            val detail = response.errorOutput.orEmpty().ifBlank { response.output.orEmpty() }
+            LogStore.error("yt-dlp exit ${response.exitCode}: ${detail.take(400)}")
+            throw IllegalStateException(friendlyError(detail))
+        }
     }
 
     /**

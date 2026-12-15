@@ -1,0 +1,229 @@
+package com.botwhatsapp.app.engine
+
+import android.content.Context
+import com.botwhatsapp.app.BotApp
+import com.botwhatsapp.app.core.BotBridge
+import com.botwhatsapp.app.core.IncomingMessage
+import com.botwhatsapp.app.core.LogStore
+import com.botwhatsapp.app.data.ActionType
+import com.botwhatsapp.app.data.Command
+import com.botwhatsapp.app.data.MatchType
+import com.botwhatsapp.app.data.Scope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Matches incoming messages against the user's commands and runs the matching
+ * action. One instance lives in [com.botwhatsapp.app.service.BotService].
+ */
+class CommandEngine(private val context: Context) {
+
+    private val settings get() = BotApp.settings
+    private val store get() = BotApp.commands
+
+    /** key = "commandId|chatJid" -> last fire time, for cooldowns. */
+    private val lastFired = ConcurrentHashMap<String, Long>()
+
+    private var actionsToday = 0
+    private var actionDay = today()
+
+    suspend fun handle(msg: IncomingMessage) {
+        if (!settings.botEnabled.first()) return
+        if (msg.body.isBlank() && msg.quotedId.isEmpty()) return
+
+        val matches = store.commands.value.filter { it.enabled && matches(it, msg) }
+        if (matches.isEmpty()) return
+
+        if (!consumeDailyBudget()) {
+            LogStore.warn("daily action limit reached, skipping command")
+            return
+        }
+
+        // Longest trigger wins, so "תמלול והקראה" beats "תמלול".
+        val command = matches.maxBy { it.trigger.length }
+        val key = "${command.id}|${msg.chat}"
+        val now = System.currentTimeMillis()
+        if (command.cooldownSeconds > 0) {
+            val last = lastFired[key] ?: 0
+            if (now - last < command.cooldownSeconds * 1000L) {
+                LogStore.info("'${command.name}' on cooldown")
+                return
+            }
+        }
+        lastFired[key] = now
+
+        LogStore.info("running '${command.name}' (${command.action}) in ${msg.chat}")
+        runCatching { execute(command, msg) }
+            .onFailure {
+                LogStore.error("'${command.name}' failed: ${it.message}")
+                reply(msg, "⚠️ ${command.name}: ${it.message}")
+            }
+    }
+
+    // -----------------------------------------------------------------
+    // Matching
+    // -----------------------------------------------------------------
+
+    private suspend fun matches(cmd: Command, msg: IncomingMessage): Boolean {
+        if (!scopeAllows(cmd, msg)) return false
+        if (!senderAllowed(cmd, msg)) return false
+        if (cmd.requireReply && msg.quotedId.isEmpty()) return false
+
+        val body = msg.body.trim()
+        val trigger = cmd.trigger.trim()
+        return when (cmd.matchType) {
+            MatchType.EXACT -> body.equals(trigger, ignoreCase = true)
+            MatchType.PREFIX -> body.startsWith(trigger, ignoreCase = true)
+            MatchType.CONTAINS -> body.contains(trigger, ignoreCase = true)
+            MatchType.REGEX -> runCatching { Regex(trigger, RegexOption.IGNORE_CASE).containsMatchIn(body) }
+                .getOrDefault(false)
+            MatchType.ANY -> true
+        }
+    }
+
+    private fun scopeAllows(cmd: Command, msg: IncomingMessage): Boolean = when (cmd.scope) {
+        Scope.SELF_CHAT -> msg.isSelfChat
+        Scope.ALL_CHATS -> true
+        Scope.GROUPS -> msg.isGroup
+        Scope.DIRECT_ONLY -> !msg.isGroup
+        Scope.SPECIFIC -> cmd.chatFilter.split(",")
+            .map { it.trim() }
+            .any { it.isNotEmpty() && (msg.chat.contains(it) || msg.chatUser == it) }
+    }
+
+    private suspend fun senderAllowed(cmd: Command, msg: IncomingMessage): Boolean {
+        if (msg.fromMe) return true
+        val globalOwnerOnly = settings.ownerOnly.first()
+        if (cmd.ownerOnly || globalOwnerOnly) {
+            val allow = settings.allowlist.first().split(",").map { it.trim() }.filter { it.isNotEmpty() }
+            return allow.any { msg.senderUser.endsWith(it) }
+        }
+        return true
+    }
+
+    private fun consumeDailyBudget(): Boolean {
+        val day = today()
+        if (day != actionDay) {
+            actionDay = day
+            actionsToday = 0
+        }
+        actionsToday++
+        return actionsToday <= 100_000
+    }
+
+    private fun today(): Long = System.currentTimeMillis() / 86_400_000L
+
+    // -----------------------------------------------------------------
+    // Actions
+    // -----------------------------------------------------------------
+
+    private suspend fun execute(cmd: Command, msg: IncomingMessage) {
+        if (settings.markRead.first()) {
+            BotBridge.markRead(msg.chat, msg.id, msg.sender)
+        }
+        delay(settings.replyDelayMs.first().toLong())
+
+        when (cmd.action) {
+            ActionType.SEND_TEXT -> reply(msg, expand(cmd.payload, cmd, msg))
+
+            ActionType.SEND_LINK -> reply(msg, expand(cmd.payload, cmd, msg))
+
+            ActionType.SEND_FILE -> {
+                val file = File(cmd.payload)
+                if (!file.exists()) throw IllegalStateException("file not found: ${cmd.payload}")
+                sendTyping(msg, "composing")
+                BotBridge.sendFile(
+                    chat = msg.chat,
+                    file = file,
+                    caption = cmd.options,
+                    replyToId = msg.id,
+                    replyToSender = msg.sender,
+                ).getOrThrow()
+            }
+
+            ActionType.FORWARD -> {
+                val targets = cmd.payload.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                if (targets.isEmpty()) throw IllegalStateException("no forward targets configured")
+                forward(msg, targets)
+            }
+
+            ActionType.TRANSCRIBE -> {
+                val text = Transcriber(context).transcribeFor(msg)
+                reply(msg, text)
+            }
+
+            ActionType.SPEAK -> {
+                val source = cmd.argumentOf(msg.body).ifBlank { msg.quotedText }
+                if (source.isBlank()) throw IllegalStateException("nothing to read out")
+                speakAndSend(msg, source)
+            }
+
+            ActionType.TRANSCRIBE_AND_SPEAK -> {
+                val text = Transcriber(context).transcribeFor(msg)
+                reply(msg, text)
+                speakAndSend(msg, text)
+            }
+
+            ActionType.ALARM -> {
+                val spec = AlarmScheduler(context).schedule(cmd.argumentOf(msg.body).ifBlank { msg.body })
+                reply(msg, spec)
+            }
+
+            ActionType.DOWNLOAD -> {
+                reply(
+                    msg,
+                    "⏳ ההורדות עדיין לא פעילות בגרסה הזו. " +
+                        "מנוע yt-dlp נוסף בגרסה הבאה.",
+                )
+            }
+        }
+    }
+
+    private suspend fun forward(msg: IncomingMessage, targets: List<String>) {
+        for (target in targets) {
+            val jid = if (target.contains("@")) target else "$target@s.whatsapp.net"
+            if (msg.hasMedia) {
+                val dest = File(BotBridge.workDir, "fwd_${msg.id}")
+                BotBridge.downloadMedia(msg.id, dest).getOrThrow()
+                BotBridge.sendFile(jid, dest, caption = msg.caption).getOrThrow()
+                dest.delete()
+            } else {
+                BotBridge.sendText(jid, msg.body).getOrThrow()
+            }
+            delay(1500) // spacing between sends
+        }
+    }
+
+    private suspend fun speakAndSend(msg: IncomingMessage, text: String) {
+        sendTyping(msg, "recording")
+        val audio = TtsEngine(context).synthesize(text)
+        BotBridge.sendFile(
+            chat = msg.chat,
+            file = audio,
+            kind = "voice",
+            mimeType = "audio/ogg; codecs=opus",
+            replyToId = msg.id,
+            replyToSender = msg.sender,
+        ).getOrThrow()
+        audio.delete()
+    }
+
+    private suspend fun sendTyping(msg: IncomingMessage, state: String) {
+        if (settings.showTyping.first()) BotBridge.setPresence(msg.chat, state)
+    }
+
+    private suspend fun reply(msg: IncomingMessage, text: String) {
+        if (text.isBlank()) return
+        sendTyping(msg, "composing")
+        BotBridge.sendText(msg.chat, text, msg.id, msg.sender).getOrThrow()
+    }
+
+    /** Substitutes template variables in a command payload. */
+    private fun expand(payload: String, cmd: Command, msg: IncomingMessage): String = payload
+        .replace("{arg}", cmd.argumentOf(msg.body))
+        .replace("{name}", msg.pushName)
+        .replace("{quoted}", msg.quotedText)
+        .replace("{link}", msg.effectiveUrls.firstOrNull() ?: "")
+}

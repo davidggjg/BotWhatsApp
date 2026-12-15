@@ -1,0 +1,22 @@
+# Android / Gradle
+.gradle/
+build/
+local.properties
+*.apk
+*.aab
+*.keystore
+*.jks
+captures/
+.cxx/
+
+# Native bridge output (built by CI from bridge/)
+app/libs/*.aar
+app/libs/*.jar
+
+# Go
+bridge/vendor/
+
+# IDE / OS
+.idea/
+*.iml
+.DS_Store

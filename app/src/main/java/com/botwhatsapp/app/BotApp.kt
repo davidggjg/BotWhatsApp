@@ -1,0 +1,53 @@
+package com.botwhatsapp.app
+
+import android.app.Application
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import com.botwhatsapp.app.core.BotBridge
+import com.botwhatsapp.app.data.CommandStore
+import com.botwhatsapp.app.data.Settings
+
+class BotApp : Application() {
+
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+        settings = Settings(this)
+        commands = CommandStore(this)
+        createChannels()
+        BotBridge.attach(this)
+    }
+
+    private fun createChannels() {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_SERVICE,
+                getString(R.string.channel_service_name),
+                NotificationManager.IMPORTANCE_LOW,
+            ).apply {
+                description = getString(R.string.channel_service_desc)
+                setShowBadge(false)
+            },
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_ALERTS,
+                getString(R.string.channel_alerts_name),
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply { description = getString(R.string.channel_alerts_desc) },
+        )
+    }
+
+    companion object {
+        const val CHANNEL_SERVICE = "bot_service"
+        const val CHANNEL_ALERTS = "bot_alerts"
+
+        lateinit var instance: BotApp
+            private set
+        lateinit var settings: Settings
+            private set
+        lateinit var commands: CommandStore
+            private set
+    }
+}

@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">BotWhatsApp</string>
+    <string name="channel_service_name">Bot connection</string>
+    <string name="channel_service_desc">Keeps the WhatsApp bot connected in the background.</string>
+    <string name="channel_alerts_name">Bot alerts</string>
+    <string name="channel_alerts_desc">Errors, re-pairing requests and keyword alerts.</string>
+</resources>

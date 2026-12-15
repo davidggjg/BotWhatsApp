@@ -1,0 +1,158 @@
+package com.botwhatsapp.app.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Card
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import com.botwhatsapp.app.BotApp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
+
+@Composable
+fun SettingsScreen(modifier: Modifier = Modifier) {
+    val settings = BotApp.settings
+    val scope = rememberCoroutineScope()
+
+    Column(
+        modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Section("כללי") {
+            SwitchRow("הבוט פעיל", settings.botEnabled, scope) { settings.setBotEnabled(it) }
+            SwitchRow("הפעלה אוטומטית אחרי הדלקת הטלפון", settings.autoStartOnBoot, scope) {
+                settings.setAutoStartOnBoot(it)
+            }
+            SwitchRow("סמן הודעות כנקראו", settings.markRead, scope) { settings.setMarkRead(it) }
+            SwitchRow("הצג 'מקליד…' לפני תשובה", settings.showTyping, scope) { settings.setShowTyping(it) }
+        }
+
+        Section("הרשאות הפעלה") {
+            SwitchRow("רק אני יכול להפעיל פקודות", settings.ownerOnly, scope) { settings.setOwnerOnly(it) }
+            TextRow(
+                label = "מספרים נוספים שמורשים (מופרדים בפסיק)",
+                flow = settings.allowlist,
+                scope = scope,
+            ) { settings.setAllowlist(it) }
+            Text(
+                "בלי רשימה זו, כשהאפשרות למעלה דולקת, רק הודעות מהמספר שלך מפעילות פקודות.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+
+        Section("תמלול (Groq)") {
+            TextRow(
+                label = "מפתח API של Groq",
+                flow = settings.groqApiKey,
+                scope = scope,
+                secret = true,
+            ) { settings.setGroqApiKey(it) }
+            TextRow(label = "מודל תמלול", flow = settings.groqSttModel, scope = scope) {
+                settings.setGroqSttModel(it)
+            }
+            Text(
+                "המפתח נשמר רק במכשיר הזה ולא נכלל בקובץ ההתקנה.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+
+        Section("מגבלות") {
+            NumberRow("גודל קובץ מרבי לשליחה (MB)", settings.maxUploadMb, scope) {
+                settings.setMaxUploadMb(it)
+            }
+            NumberRow("השהייה לפני תשובה (אלפיות שנייה)", settings.replyDelayMs, scope) {
+                settings.setReplyDelayMs(it)
+            }
+            Text(
+                "השהייה קטנה גורמת לבוט להיראות פחות כמו סקריפט אוטומטי.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}
+
+@Composable
+private fun Section(title: String, content: @Composable () -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            content()
+        }
+    }
+}
+
+@Composable
+private fun SwitchRow(
+    label: String,
+    flow: Flow<Boolean>,
+    scope: CoroutineScope,
+    onChange: suspend (Boolean) -> Unit,
+) {
+    val value by flow.collectAsState(initial = false)
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(label, Modifier.weight(1f))
+        Switch(checked = value, onCheckedChange = { scope.launch { onChange(it) } })
+    }
+}
+
+@Composable
+private fun TextRow(
+    label: String,
+    flow: Flow<String>,
+    scope: CoroutineScope,
+    secret: Boolean = false,
+    onChange: suspend (String) -> Unit,
+) {
+    val value by flow.collectAsState(initial = "")
+    OutlinedTextField(
+        value = value,
+        onValueChange = { scope.launch { onChange(it) } },
+        label = { Text(label) },
+        singleLine = true,
+        visualTransformation = if (secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun NumberRow(
+    label: String,
+    flow: Flow<Int>,
+    scope: CoroutineScope,
+    onChange: suspend (Int) -> Unit,
+) {
+    val value by flow.collectAsState(initial = 0)
+    OutlinedTextField(
+        value = value.toString(),
+        onValueChange = { raw ->
+            raw.filter { it.isDigit() }.toIntOrNull()?.let { parsed -> scope.launch { onChange(parsed) } }
+        },
+        label = { Text(label) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}

@@ -1,0 +1,69 @@
+package com.botwhatsapp.app.data
+
+import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.dataStore by preferencesDataStore("bot_settings")
+
+/** User-facing settings, persisted with DataStore. */
+class Settings(private val context: Context) {
+
+    private object Keys {
+        val BOT_ENABLED = booleanPreferencesKey("bot_enabled")
+        val AUTO_START = booleanPreferencesKey("auto_start_on_boot")
+        val OWNER_ONLY = booleanPreferencesKey("owner_only_global")
+        val ALLOWLIST = stringPreferencesKey("allowlist")
+        val GROQ_KEY = stringPreferencesKey("groq_api_key")
+        val GROQ_STT_MODEL = stringPreferencesKey("groq_stt_model")
+        val MAX_UPLOAD_MB = intPreferencesKey("max_upload_mb")
+        val REPLY_DELAY_MS = intPreferencesKey("reply_delay_ms")
+        val MARK_READ = booleanPreferencesKey("mark_read")
+        val SHOW_TYPING = booleanPreferencesKey("show_typing")
+        val DAILY_ACTION_LIMIT = intPreferencesKey("daily_action_limit")
+    }
+
+    val botEnabled: Flow<Boolean> = context.dataStore.data.map { it[Keys.BOT_ENABLED] ?: true }
+    val autoStartOnBoot: Flow<Boolean> = context.dataStore.data.map { it[Keys.AUTO_START] ?: true }
+
+    /** When true, only the linked account itself can trigger any command. */
+    val ownerOnly: Flow<Boolean> = context.dataStore.data.map { it[Keys.OWNER_ONLY] ?: true }
+
+    /** Comma-separated phone numbers additionally allowed to trigger commands. */
+    val allowlist: Flow<String> = context.dataStore.data.map { it[Keys.ALLOWLIST] ?: "" }
+
+    val groqApiKey: Flow<String> = context.dataStore.data.map { it[Keys.GROQ_KEY] ?: "" }
+    val groqSttModel: Flow<String> =
+        context.dataStore.data.map { it[Keys.GROQ_STT_MODEL] ?: "whisper-large-v3-turbo" }
+
+    /** WhatsApp rejects very large uploads; keep a safety margin. */
+    val maxUploadMb: Flow<Int> = context.dataStore.data.map { it[Keys.MAX_UPLOAD_MB] ?: 90 }
+
+    /** Human-like delay before replying, to look less like a script. */
+    val replyDelayMs: Flow<Int> = context.dataStore.data.map { it[Keys.REPLY_DELAY_MS] ?: 800 }
+
+    val markRead: Flow<Boolean> = context.dataStore.data.map { it[Keys.MARK_READ] ?: true }
+    val showTyping: Flow<Boolean> = context.dataStore.data.map { it[Keys.SHOW_TYPING] ?: true }
+    val dailyActionLimit: Flow<Int> = context.dataStore.data.map { it[Keys.DAILY_ACTION_LIMIT] ?: 300 }
+
+    suspend fun setBotEnabled(value: Boolean) = put(Keys.BOT_ENABLED, value)
+    suspend fun setAutoStartOnBoot(value: Boolean) = put(Keys.AUTO_START, value)
+    suspend fun setOwnerOnly(value: Boolean) = put(Keys.OWNER_ONLY, value)
+    suspend fun setAllowlist(value: String) = put(Keys.ALLOWLIST, value)
+    suspend fun setGroqApiKey(value: String) = put(Keys.GROQ_KEY, value)
+    suspend fun setGroqSttModel(value: String) = put(Keys.GROQ_STT_MODEL, value)
+    suspend fun setMaxUploadMb(value: Int) = put(Keys.MAX_UPLOAD_MB, value)
+    suspend fun setReplyDelayMs(value: Int) = put(Keys.REPLY_DELAY_MS, value)
+    suspend fun setMarkRead(value: Boolean) = put(Keys.MARK_READ, value)
+    suspend fun setShowTyping(value: Boolean) = put(Keys.SHOW_TYPING, value)
+    suspend fun setDailyActionLimit(value: Int) = put(Keys.DAILY_ACTION_LIMIT, value)
+
+    private suspend fun <T> put(key: androidx.datastore.preferences.core.Preferences.Key<T>, value: T) {
+        context.dataStore.edit { it[key] = value }
+    }
+}

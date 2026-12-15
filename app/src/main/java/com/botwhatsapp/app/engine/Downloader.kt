@@ -3,11 +3,16 @@ package com.botwhatsapp.app.engine
 import android.content.Context
 import com.botwhatsapp.app.core.BotBridge
 import com.botwhatsapp.app.core.LogStore
+import com.botwhatsapp.app.BotApp
 import dev.ffmpegkit_maintained.ytdlp.YtDlp
 import dev.ffmpegkit_maintained.ytdlp.YtDlpRequest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import kotlin.coroutines.resume
 
 /**
  * Downloads media from a link with yt-dlp, which runs as real Python inside the
@@ -23,6 +28,7 @@ class Downloader(private val context: Context) {
 
     suspend fun download(url: String, mode: Mode, maxMb: Int): Result = withContext(Dispatchers.IO) {
         ensureInitialised()
+        refreshEngineIfStale()
 
         val target = File(BotBridge.workDir, "dl_${System.currentTimeMillis()}").apply { mkdirs() }
         val request = YtDlpRequest(url)
@@ -99,6 +105,9 @@ class Downloader(private val context: Context) {
     data class Result(val file: File, val directory: File, val title: String)
 
     companion object {
+        private const val UPDATE_INTERVAL_MS = 7L * 24 * 60 * 60 * 1000
+        private const val UPDATE_TIMEOUT_MS = 180_000L
+
         @Volatile
         private var initialised = false
 
@@ -119,4 +128,58 @@ class Downloader(private val context: Context) {
     private fun ensureInitialised() {
         if (!initialised) initialiseOnce(context)
     }
+
+    /**
+     * The AAR ships whatever yt-dlp was current when it was built — 2026.06.09
+     * in version 2.0.2 — and sites break far faster than that. TikTok already
+     * fails on the bundled copy and works on a current one, so pull the latest
+     * wheel from PyPI, at most weekly.
+     */
+    private suspend fun refreshEngineIfStale() {
+        val last = BotApp.settings.ytdlpUpdatedAt.first()
+        val age = System.currentTimeMillis() - last
+        if (last != 0L && age < UPDATE_INTERVAL_MS) return
+        updateEngine()
+    }
+
+    /** Updates yt-dlp from PyPI. Returns a message describing what happened. */
+    suspend fun updateEngine(): String = withContext(Dispatchers.IO) {
+        ensureInitialised()
+        LogStore.info("yt-dlp: checking for a newer version")
+        val outcome = withTimeoutOrNull(UPDATE_TIMEOUT_MS) {
+            suspendCancellableCoroutine { cont ->
+                YtDlp.updateYtDlp(
+                    context.applicationContext,
+                    object : YtDlp.UpdateCallback {
+                        override fun onComplete(message: String?) {
+                            if (cont.isActive) cont.resume(Outcome(true, message.orEmpty()))
+                        }
+
+                        override fun onError(message: String?) {
+                            if (cont.isActive) cont.resume(Outcome(false, message.orEmpty()))
+                        }
+                    },
+                )
+            }
+        }
+        when {
+            outcome == null -> {
+                LogStore.warn("yt-dlp: update timed out, using the bundled version")
+                "העדכון לקח יותר מדי זמן — ממשיך עם הגרסה המובנית"
+            }
+
+            outcome.ok -> {
+                BotApp.settings.setYtdlpUpdatedAt(System.currentTimeMillis())
+                LogStore.info("yt-dlp: updated — ${outcome.message.take(120)}")
+                "מנוע ההורדות עודכן ${outcome.message.take(80)}".trim()
+            }
+
+            else -> {
+                LogStore.warn("yt-dlp: update failed — ${outcome.message.take(200)}")
+                "העדכון נכשל, ממשיך עם הגרסה המובנית"
+            }
+        }
+    }
+
+    private data class Outcome(val ok: Boolean, val message: String)
 }

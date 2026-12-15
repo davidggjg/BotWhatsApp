@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -28,6 +29,7 @@ class Settings(private val context: Context) {
         val SHOW_TYPING = booleanPreferencesKey("show_typing")
         val DAILY_ACTION_LIMIT = intPreferencesKey("daily_action_limit")
         val SEED_VERSION = intPreferencesKey("starter_commands_version")
+        val YTDLP_UPDATED_AT = longPreferencesKey("ytdlp_updated_at")
     }
 
     val botEnabled: Flow<Boolean> = context.dataStore.data.map { it[Keys.BOT_ENABLED] ?: true }
@@ -59,6 +61,9 @@ class Settings(private val context: Context) {
     val showTyping: Flow<Boolean> = context.dataStore.data.map { it[Keys.SHOW_TYPING] ?: true }
     val dailyActionLimit: Flow<Int> = context.dataStore.data.map { it[Keys.DAILY_ACTION_LIMIT] ?: 300 }
 
+    /** When yt-dlp was last refreshed from PyPI; 0 means never. */
+    val ytdlpUpdatedAt: Flow<Long> = context.dataStore.data.map { it[Keys.YTDLP_UPDATED_AT] ?: 0L }
+
     /** Which generation of starter commands has already been created. */
     val starterCommandsVersion: Flow<Int> = context.dataStore.data.map { it[Keys.SEED_VERSION] ?: 0 }
 
@@ -75,6 +80,7 @@ class Settings(private val context: Context) {
     suspend fun setShowTyping(value: Boolean) = put(Keys.SHOW_TYPING, value)
     suspend fun setDailyActionLimit(value: Int) = put(Keys.DAILY_ACTION_LIMIT, value)
     suspend fun setStarterCommandsVersion(value: Int) = put(Keys.SEED_VERSION, value)
+    suspend fun setYtdlpUpdatedAt(value: Long) = put(Keys.YTDLP_UPDATED_AT, value)
 
     private suspend fun <T> put(key: androidx.datastore.preferences.core.Preferences.Key<T>, value: T) {
         context.dataStore.edit { it[key] = value }

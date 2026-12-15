@@ -15,13 +15,19 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.material3.Button
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import com.botwhatsapp.app.BotApp
+import com.botwhatsapp.app.engine.Downloader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
@@ -76,6 +82,30 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
                 "המפתח נשמר רק במכשיר הזה ולא נכלל בקובץ ההתקנה.",
                 style = MaterialTheme.typography.bodySmall,
             )
+        }
+
+        Section("מנוע ההורדות") {
+            var status by remember { mutableStateOf("") }
+            var busy by remember { mutableStateOf(false) }
+            val context = LocalContext.current
+            Text(
+                "yt-dlp מתיישן מהר ואתרים משתנים. הוא מתעדכן לבד אחת לשבוע, " +
+                    "וכאן אפשר לעדכן מיד כשהורדה מאתר מסוים מפסיקה לעבוד.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Button(
+                enabled = !busy,
+                onClick = {
+                    busy = true
+                    status = "מעדכן…"
+                    scope.launch {
+                        status = runCatching { Downloader(context).updateEngine() }
+                            .getOrElse { "העדכון נכשל: ${it.message}" }
+                        busy = false
+                    }
+                },
+            ) { Text("עדכן עכשיו") }
+            if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodySmall)
         }
 
         Section("מגבלות") {

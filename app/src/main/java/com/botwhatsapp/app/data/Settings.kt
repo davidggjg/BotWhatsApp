@@ -31,6 +31,9 @@ class Settings(private val context: Context) {
         val DAILY_ACTION_LIMIT = intPreferencesKey("daily_action_limit")
         val SEED_VERSION = intPreferencesKey("starter_commands_version")
         val YTDLP_UPDATED_AT = longPreferencesKey("ytdlp_updated_at")
+        val BLUE_TTS_ENABLED = booleanPreferencesKey("blue_tts_enabled")
+        val BLUE_TTS_VOICE = stringPreferencesKey("blue_tts_voice")
+        val BLUE_TTS_BASE_URL = stringPreferencesKey("blue_tts_base_url")
     }
 
     val botEnabled: Flow<Boolean> = context.dataStore.data.map { it[Keys.BOT_ENABLED] ?: true }
@@ -71,6 +74,15 @@ class Settings(private val context: Context) {
     /** Which generation of starter commands has already been created. */
     val starterCommandsVersion: Flow<Int> = context.dataStore.data.map { it[Keys.SEED_VERSION] ?: 0 }
 
+    /** BlueTTS runs locally in Termux; unavailable service falls back to Android TTS. */
+    val blueTtsEnabled: Flow<Boolean> = context.dataStore.data.map { it[Keys.BLUE_TTS_ENABLED] ?: true }
+
+    /** Noa is the default voice unless the user changes it in app settings. */
+    val blueTtsVoice: Flow<String> = context.dataStore.data.map { it[Keys.BLUE_TTS_VOICE] ?: "noa" }
+    val blueTtsBaseUrl: Flow<String> = context.dataStore.data.map {
+        it[Keys.BLUE_TTS_BASE_URL] ?: "http://127.0.0.1:8765"
+    }
+
     suspend fun setBotEnabled(value: Boolean) = put(Keys.BOT_ENABLED, value)
     suspend fun setAutoStartOnBoot(value: Boolean) = put(Keys.AUTO_START, value)
     suspend fun setOwnerOnly(value: Boolean) = put(Keys.OWNER_ONLY, value)
@@ -87,6 +99,10 @@ class Settings(private val context: Context) {
     suspend fun setDailyActionLimit(value: Int) = put(Keys.DAILY_ACTION_LIMIT, value)
     suspend fun setStarterCommandsVersion(value: Int) = put(Keys.SEED_VERSION, value)
     suspend fun setYtdlpUpdatedAt(value: Long) = put(Keys.YTDLP_UPDATED_AT, value)
+
+    suspend fun setBlueTtsEnabled(value: Boolean) = put(Keys.BLUE_TTS_ENABLED, value)
+    suspend fun setBlueTtsVoice(value: String) = put(Keys.BLUE_TTS_VOICE, value)
+    suspend fun setBlueTtsBaseUrl(value: String) = put(Keys.BLUE_TTS_BASE_URL, value.trim().trimEnd('/'))
 
     private suspend fun <T> put(key: androidx.datastore.preferences.core.Preferences.Key<T>, value: T) {
         context.dataStore.edit { it[key] = value }

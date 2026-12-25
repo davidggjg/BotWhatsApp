@@ -1,6 +1,7 @@
 package com.botwhatsapp.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,6 +15,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -21,12 +23,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.botwhatsapp.app.BotApp
+import com.botwhatsapp.app.engine.BlueTtsClient
+import com.botwhatsapp.app.engine.BlueTtsVoice
 import com.botwhatsapp.app.engine.Downloader
 import com.botwhatsapp.app.engine.ReminderScheduler
 import com.botwhatsapp.app.engine.TimeParser
@@ -55,6 +62,8 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
             SwitchRow("סמן הודעות כנקראו", settings.markRead, scope) { settings.setMarkRead(it) }
             SwitchRow("הצג 'מקליד…' לפני תשובה", settings.showTyping, scope) { settings.setShowTyping(it) }
         }
+
+        BlueTtsSettingsSection()
 
         Section("הרשאות הפעלה") {
             SwitchRow("רק אני יכול להפעיל פקודות", settings.ownerOnly, scope) { settings.setOwnerOnly(it) }
@@ -171,6 +180,95 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
                 "השהייה קטנה גורמת לבוט להיראות פחות כמו סקריפט אוטומטי.",
                 style = MaterialTheme.typography.bodySmall,
             )
+        }
+    }
+}
+
+@Composable
+private fun BlueTtsSettingsSection() {
+    val settings = BotApp.settings
+    val scope = rememberCoroutineScope()
+    val selectedVoice by settings.blueTtsVoice.collectAsState(initial = "noa")
+    val baseUrl by settings.blueTtsBaseUrl.collectAsState(initial = "http://127.0.0.1:8765")
+    var voices by remember { mutableStateOf<List<BlueTtsVoice>>(emptyList()) }
+    var expanded by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("ברירת מחדל: Noa") }
+    var busy by remember { mutableStateOf(false) }
+
+    suspend fun refresh() {
+        busy = true
+        status = "טוען קולות מ־BlueTTS…"
+        val result = runCatching { BlueTtsClient.fetchVoices(baseUrl) }
+        result.onSuccess { list ->
+            voices = list
+            status = if (list.isEmpty()) "לא נמצאו קולות. בדוק ש־BlueTTS פועל ב־Termux."
+                else "נמצאו ${list.size} קולות. קולות משוכפלים יופיעו כאן אוטומטית."
+        }.onFailure { status = "לא ניתן להתחבר ל־BlueTTS: ${it.message}" }
+        busy = false
+    }
+
+    LaunchedEffect(Unit) { refresh() }
+
+    Section("דיבור בעברית · BlueTTS") {
+        SwitchRow("העדף את BlueTTS המקומי", settings.blueTtsEnabled, scope) {
+            settings.setBlueTtsEnabled(it)
+        }
+        Text(
+            "כש־BlueTTS זמין, הבוט משתמש בו. אם השרת כבוי או נכשל, הבוט עובר אוטומטית לדיבור של Android.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        OutlinedTextField(
+            value = baseUrl,
+            onValueChange = { value -> scope.launch { settings.setBlueTtsBaseUrl(value) } },
+            label = { Text("כתובת שרת BlueTTS") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("קול נבחר: ${voices.firstOrNull { it.id == selectedVoice }?.name ?: selectedVoice}",
+                modifier = Modifier.weight(1f))
+            BoxForVoiceMenu(
+                expanded = expanded,
+                onExpandedChange = { expanded = it },
+                voices = voices,
+                selectedVoice = selectedVoice,
+                onSelect = { id ->
+                    scope.launch { settings.setBlueTtsVoice(id) }
+                    expanded = false
+                },
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(enabled = !busy, onClick = { scope.launch { refresh() } }) {
+                Text(if (busy) "טוען…" else "רענן רשימת קולות")
+            }
+            TextButton(onClick = { scope.launch { settings.setBlueTtsVoice("noa") } }) {
+                Text("אפס ל־Noa")
+            }
+        }
+        Text(status, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun BoxForVoiceMenu(
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    voices: List<BlueTtsVoice>,
+    selectedVoice: String,
+    onSelect: (String) -> Unit,
+) {
+    Box {
+        Button(onClick = { onExpandedChange(true) }, enabled = voices.isNotEmpty()) {
+            Text("בחר קול")
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { onExpandedChange(false) }) {
+            voices.forEach { voice ->
+                DropdownMenuItem(
+                    text = { Text(if (voice.id == selectedVoice) "✓ ${voice.name}" else voice.name) },
+                    onClick = { onSelect(voice.id) },
+                )
+            }
         }
     }
 }

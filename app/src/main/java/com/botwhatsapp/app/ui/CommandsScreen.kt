@@ -279,6 +279,7 @@ internal fun actionLabel(action: ActionType) = when (action) {
     ActionType.ALARM -> "קבע התראה"
     ActionType.REMIND -> "תזכורת"
     ActionType.SCHEDULE -> "שליחה מתוזמנת"
+    ActionType.IMPORT_COOKIES -> "שמור עוגיות התחברות"
 }
 
 private fun payloadLabel(action: ActionType) = when (action) {

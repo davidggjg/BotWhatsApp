@@ -46,6 +46,9 @@ object BotBridge : EventHandler {
     private val _messages = MutableSharedFlow<IncomingMessage>(extraBufferCapacity = 256)
     val messages: SharedFlow<IncomingMessage> = _messages.asSharedFlow()
 
+    private val _calls = MutableSharedFlow<IncomingCall>(extraBufferCapacity = 32)
+    val calls: SharedFlow<IncomingCall> = _calls.asSharedFlow()
+
     /** Set once from [com.botwhatsapp.app.BotApp]. */
     fun attach(context: Context) {
         appContext = context.applicationContext
@@ -149,6 +152,14 @@ object BotBridge : EventHandler {
             runCatching { Bridge.markRead(chat, messageId, sender) }.map { }
         }
 
+    /** Declines an incoming call. */
+    suspend fun rejectCall(from: String, callId: String): Result<Unit> =
+        withContext(Dispatchers.IO) { runCatching { Bridge.rejectCall(from, callId) } }
+
+    /** Shows or hides this device as online. */
+    suspend fun setAvailability(online: Boolean): Result<Unit> =
+        withContext(Dispatchers.IO) { runCatching { Bridge.setAvailability(online) } }
+
     suspend fun setPresence(chat: String, state: String): Result<Unit> =
         withContext(Dispatchers.IO) { runCatching { Bridge.setPresence(chat, state) }.map { } }
 
@@ -212,6 +223,13 @@ object BotBridge : EventHandler {
             .onFailure { LogStore.error("bad message json: ${it.message}") }
             .getOrNull() ?: return
         scope.launch { _messages.emit(msg) }
+    }
+
+    override fun onCall(callJSON: String) {
+        val call = runCatching { botJson.decodeFromString<IncomingCall>(callJSON) }
+            .onFailure { LogStore.error("bad call json: ${it.message}") }
+            .getOrNull() ?: return
+        scope.launch { _calls.emit(call) }
     }
 
     override fun onReceipt(receiptJSON: String) {

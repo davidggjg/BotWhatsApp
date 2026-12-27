@@ -3,6 +3,7 @@ package com.botwhatsapp.app.modules
 import android.content.Context
 import com.botwhatsapp.app.BotApp
 import com.botwhatsapp.app.core.BotBridge
+import com.botwhatsapp.app.core.IncomingCall
 import com.botwhatsapp.app.core.IncomingMessage
 import com.botwhatsapp.app.core.LogStore
 import com.botwhatsapp.app.data.ModuleStore
@@ -35,6 +36,12 @@ interface BotModule {
      * seeing it, which is how a module claims a message as its own.
      */
     suspend fun onMessage(message: IncomingMessage, context: ModuleContext): Boolean
+
+    /**
+     * Handles an incoming call. Returning true stops later modules from seeing
+     * it. Most modules have no interest in calls and leave this alone.
+     */
+    suspend fun onCall(call: IncomingCall, context: ModuleContext): Boolean = false
 
     /** Called when the bot service starts. */
     suspend fun onStart(context: ModuleContext) = Unit

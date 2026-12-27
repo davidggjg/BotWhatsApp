@@ -139,6 +139,12 @@ class BotService : Service() {
                     .onFailure { LogStore.error("dispatch error: ${it.message}") }
             }
         }
+        scope.launch {
+            BotBridge.calls.collect { call ->
+                runCatching { registry.dispatchCall(call) }
+                    .onFailure { LogStore.error("call dispatch error: ${it.message}") }
+            }
+        }
     }
 
     // -----------------------------------------------------------------

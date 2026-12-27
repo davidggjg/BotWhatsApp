@@ -20,6 +20,7 @@ import (
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/store/sqlstore"
+	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 	waLog "go.mau.fi/whatsmeow/util/log"
 
@@ -42,6 +43,9 @@ type EventHandler interface {
 	OnMessage(messageJSON string)
 	// OnReceipt delivers delivery/read receipts as JSON. May be ignored.
 	OnReceipt(receiptJSON string)
+	// OnCall delivers an incoming call as JSON. The app decides whether to
+	// reject it; the bridge never does so on its own.
+	OnCall(callJSON string)
 	// OnLog delivers library log lines. level is debug/info/warn/error.
 	OnLog(level string, message string)
 }
@@ -371,6 +375,10 @@ func (s *bridgeState) dispatch(evt interface{}) {
 		h.OnStatus("error", "client outdated: the bridge needs a whatsmeow update")
 	case *events.TemporaryBan:
 		h.OnStatus("error", fmt.Sprintf("temporary ban: %s (expires in %s)", v.Code.String(), v.Expire))
+	case *events.CallOffer:
+		h.OnCall(callJSON(v.BasicCallMeta, "audio", false))
+	case *events.CallOfferNotice:
+		h.OnCall(callJSON(v.BasicCallMeta, v.Media, v.Type == "group"))
 	case *events.Message:
 		s.handleMessage(h, v)
 	case *events.Receipt:
@@ -420,6 +428,7 @@ func buildMessageJSON(evt *events.Message) map[string]any {
 		"fromMe":          evt.Info.IsFromMe,
 		"isGroup":         evt.Info.IsGroup,
 		"isSelfChat":      isSelfChat(evt),
+		"isStatus":        evt.Info.Chat.Server == types.BroadcastServer && evt.Info.Chat.User == "status",
 		"pushName":        evt.Info.PushName,
 		"timestamp":       evt.Info.Timestamp.Unix(),
 		"type":            evt.Info.Type,

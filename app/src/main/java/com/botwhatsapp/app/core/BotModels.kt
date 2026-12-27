@@ -18,6 +18,7 @@ data class IncomingMessage(
     val fromMe: Boolean = false,
     val isGroup: Boolean = false,
     @SerialName("isSelfChat") val isSelfChat: Boolean = false,
+    @SerialName("isStatus") val isStatus: Boolean = false,
     val pushName: String = "",
     val timestamp: Long = 0,
     val type: String = "",
@@ -61,4 +62,17 @@ data class MediaInfo(
 val botJson = Json {
     ignoreUnknownKeys = true
     coerceInputValues = true
+}
+
+/** An incoming WhatsApp call, as the bridge reports it. */
+@Serializable
+data class IncomingCall(
+    @SerialName("id") val id: String = "",
+    @SerialName("from") val from: String = "",
+    @SerialName("fromUser") val fromUser: String = "",
+    @SerialName("media") val media: String = "audio",
+    @SerialName("isGroup") val isGroup: Boolean = false,
+    @SerialName("timestamp") val timestamp: Long = 0,
+) {
+    val isVideo: Boolean get() = media.equals("video", ignoreCase = true)
 }

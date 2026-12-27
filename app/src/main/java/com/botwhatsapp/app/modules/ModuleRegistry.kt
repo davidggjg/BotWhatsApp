@@ -2,6 +2,7 @@ package com.botwhatsapp.app.modules
 
 import android.content.Context
 import com.botwhatsapp.app.BotApp
+import com.botwhatsapp.app.core.IncomingCall
 import com.botwhatsapp.app.core.IncomingMessage
 import com.botwhatsapp.app.core.LogStore
 import kotlinx.coroutines.flow.first
@@ -16,6 +17,8 @@ class ModuleRegistry(private val android: Context) {
 
     val modules: List<BotModule> = listOf(
         CommandsModule(android),
+        CallBlockerModule(),
+        StatusSaverModule(),
         DeletedMessagesModule(),
         AutoReplyModule(),
     )
@@ -44,6 +47,16 @@ class ModuleRegistry(private val android: Context) {
             if (!isEnabled(module)) continue
             val handled = runCatching { module.onMessage(message, contextFor(module)) }
                 .onFailure { LogStore.error("module '${module.id}' failed: ${it.message}") }
+                .getOrDefault(false)
+            if (handled) return
+        }
+    }
+
+    suspend fun dispatchCall(call: IncomingCall) {
+        for (module in modules) {
+            if (!isEnabled(module)) continue
+            val handled = runCatching { module.onCall(call, contextFor(module)) }
+                .onFailure { LogStore.error("module '${module.id}' failed on a call: ${it.message}") }
                 .getOrDefault(false)
             if (handled) return
         }

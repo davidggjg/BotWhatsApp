@@ -26,7 +26,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import com.botwhatsapp.app.BotApp
+import com.botwhatsapp.app.data.CookieJar
 import com.botwhatsapp.app.engine.Downloader
 import com.botwhatsapp.app.engine.ReminderScheduler
 import com.botwhatsapp.app.engine.TimeParser
@@ -123,6 +126,21 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
                 style = MaterialTheme.typography.bodySmall,
             )
             if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodySmall)
+        }
+
+        Section("עוגיות התחברות") {
+            Text(
+                "אינסטגרם כמעט לא מראה כלום בלי חשבון, ויוטיוב מבקש לפעמים להוכיח שאתה לא בוט. " +
+                    "קובץ cookies מהדפדפן שלך פותר את שניהם. הקובץ נשאר במכשיר, נשלח רק לאתר " +
+                    "שהוא שייך לו, ולא נכנס לקובץ ההתקנה או לגיבוי.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(
+                "הכי קל: ייצא cookies.txt בדפדפן במחשב, שלח אותו לעצמך בוואטסאפ, " +
+                    "וכתוב מעליו \"עוגיות יוטיוב\". אפשר גם לבחור קובץ כאן.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            CookieJar.Site.entries.toList().forEach { site -> CookieRow(site) }
         }
 
         Section("תזכורות") {
@@ -239,4 +257,54 @@ private fun NumberRow(
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
     )
+}
+
+/**
+ * One site's cookies: whether we hold any, a button to pick a file, and a way
+ * to delete them again. Deleting is the whole revocation story — the bot keeps
+ * no copy anywhere else.
+ */
+@Composable
+private fun CookieRow(site: CookieJar.Site) {
+    val context = LocalContext.current
+    var saved by remember { mutableStateOf(BotApp.cookies.has(site)) }
+    var note by remember { mutableStateOf("") }
+
+    val picker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        BotApp.cookies.save(site, context, uri)
+            .onSuccess {
+                saved = true
+                note = "נשמרו $it עוגיות"
+            }
+            .onFailure { note = it.message ?: "הקובץ לא תקין" }
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(site.label)
+            Text(
+                if (saved) "✅ שמור" else "לא מוגדר",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            if (note.isNotEmpty()) Text(note, style = MaterialTheme.typography.bodySmall)
+        }
+        if (saved) {
+            Button(onClick = {
+                BotApp.cookies.clear(site)
+                saved = false
+                note = "נמחק"
+            }) { Text("מחק") }
+        } else {
+            Button(onClick = { picker.launch(arrayOf("text/*", "application/octet-stream")) }) {
+                Text("בחר קובץ")
+            }
+        }
+    }
 }

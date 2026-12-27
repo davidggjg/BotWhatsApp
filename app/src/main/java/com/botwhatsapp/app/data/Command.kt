@@ -34,6 +34,12 @@ enum class ActionType {
     /** Forward this message to the chats listed in [Command.payload]. */
     FORWARD,
 
+    /**
+     * Store a cookies file sent in the chat, so downloads can sign in to the
+     * site it belongs to. The site is named after the trigger word.
+     */
+    IMPORT_COOKIES,
+
     /** Set a clock alarm on the phone, parsed from the message. */
     ALARM,
 

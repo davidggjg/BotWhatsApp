@@ -7,6 +7,7 @@ import com.botwhatsapp.app.core.IncomingMessage
 import com.botwhatsapp.app.core.LogStore
 import com.botwhatsapp.app.data.ActionType
 import com.botwhatsapp.app.data.Command
+import com.botwhatsapp.app.data.CookieJar
 import com.botwhatsapp.app.data.MatchType
 import com.botwhatsapp.app.data.Reminder
 import com.botwhatsapp.app.data.Scope
@@ -222,6 +223,8 @@ class CommandEngine(private val context: Context) {
                 reply(msg, spec)
             }
 
+            ActionType.IMPORT_COOKIES -> importCookies(cmd, msg)
+
             ActionType.REMIND -> remind(cmd, msg)
 
             ActionType.SCHEDULE -> schedule(cmd, msg)
@@ -252,6 +255,53 @@ class CommandEngine(private val context: Context) {
                     result.directory.deleteRecursively()
                 }
             }
+        }
+    }
+
+    /**
+     * Saves a cookies file that arrived over WhatsApp.
+     *
+     * Exporting cookies is a desktop job — a browser extension writes a
+     * cookies.txt — and getting that file onto a phone is otherwise fiddly.
+     * Sending it to yourself in WhatsApp is the shortest path, so the bot
+     * accepts it that way: attach the file, or reply to it, with
+     * "עוגיות יוטיוב" or "עוגיות instagram".
+     *
+     * Only ever in the user's own chat. A cookies file is as good as a
+     * password, so no one else can hand the bot one, and the confirmation says
+     * what was stored without ever echoing the contents.
+     */
+    private suspend fun importCookies(cmd: Command, msg: IncomingMessage) {
+        if (!msg.isSelfChat) {
+            throw IllegalStateException("אפשר לשמור קובץ עוגיות רק בהודעות השמורות שלך")
+        }
+        val name = cmd.argumentOf(msg.body).ifBlank { cmd.options }
+        val site = CookieJar.Site.byName(name)
+            ?: throw IllegalStateException(
+                "לאיזה אתר? כתוב למשל \"${cmd.trigger} יוטיוב\" או \"${cmd.trigger} instagram\"",
+            )
+
+        val targetId = when {
+            msg.hasMedia -> msg.id
+            msg.quotedId.isNotEmpty() && msg.quotedMediaType.isNotBlank() -> msg.quotedId
+            else -> throw IllegalStateException("צרף את קובץ ה-cookies.txt, או תגיב עליו עם הפקודה")
+        }
+        val info = BotBridge.mediaInfo(targetId).getOrElse {
+            throw IllegalStateException("לא הצלחתי להגיע לקובץ הזה")
+        }
+        if (info.fileLength > MAX_COOKIES_BYTES) {
+            throw IllegalStateException("קובץ עוגיות אמור להיות קטן — זה נראה כמו משהו אחר")
+        }
+
+        val file = File(BotBridge.workDir, "cookies_in_$targetId.txt")
+        try {
+            BotBridge.downloadMedia(targetId, file).getOrThrow()
+            val count = BotApp.cookies.save(site, file.readBytes()).getOrElse {
+                throw IllegalStateException(it.message ?: "הקובץ לא תקין")
+            }
+            reply(msg, "🍪 נשמרו $count עוגיות עבור ${site.label}. ההורדות משם יתחברו עכשיו עם החשבון שלך.")
+        } finally {
+            file.delete()
         }
     }
 
@@ -420,6 +470,11 @@ class CommandEngine(private val context: Context) {
         if (text.isBlank()) return
         sendTyping(msg, "composing")
         BotBridge.sendText(msg.chat, text, msg.id, msg.sender).getOrThrow()
+    }
+
+    private companion object {
+        /** A browser's cookie export is a few kilobytes; anything larger is not one. */
+        const val MAX_COOKIES_BYTES = 512L * 1024
     }
 
     /** Substitutes template variables in a command payload. */

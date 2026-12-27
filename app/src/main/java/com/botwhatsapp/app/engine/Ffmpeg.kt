@@ -105,4 +105,41 @@ object Ffmpeg {
         }
         return out
     }
+
+    /**
+     * Joins a video-only file and an audio-only file into one playable mp4.
+     *
+     * This is what makes YouTube work at all. YouTube stopped serving a single
+     * file holding both picture and sound for anything above 360p, so yt-dlp
+     * has to fetch the two streams separately — and it refuses to even start
+     * such a download unless it can merge them afterwards, which needs ffmpeg.
+     * We do the merge here instead.
+     *
+     * The streams are copied, not re-encoded, when the container will take
+     * them: a two-minute clip then merges in well under a second. Opus or
+     * Vorbis audio cannot live in an mp4, so that case re-encodes the sound
+     * only and leaves the picture untouched.
+     */
+    fun mux(video: File, audio: File): File? {
+        val out = File(video.parentFile, "${video.nameWithoutExtension}_muxed.mp4")
+        val base = arrayOf(
+            "-y", "-hide_banner", "-loglevel", "error",
+            "-i", video.absolutePath,
+            "-i", audio.absolutePath,
+            "-map", "0:v:0", "-map", "1:a:0",
+        )
+        val tail = arrayOf("-shortest", "-movflags", "+faststart", out.absolutePath)
+
+        if (run(*base, "-c", "copy", *tail) && out.isFile && out.length() > 0) return out
+        out.delete()
+
+        LogStore.info("ffmpeg: streams cannot be copied as-is, re-encoding the audio")
+        if (run(*base, "-c:v", "copy", "-c:a", "aac", "-b:a", "128k", *tail) &&
+            out.isFile && out.length() > 0
+        ) {
+            return out
+        }
+        out.delete()
+        return null
+    }
 }

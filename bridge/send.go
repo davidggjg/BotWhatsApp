@@ -112,6 +112,19 @@ func SendFile(chatJID string, path string, kind string, caption string, mimeType
 			FileLength:    proto.Uint64(up.FileLength),
 			ContextInfo:   ctxInfo,
 		}
+	case "sticker":
+		// A sticker is an image as far as the upload is concerned; it is the
+		// message type that makes WhatsApp render it without a bubble.
+		msg.StickerMessage = &waE2E.StickerMessage{
+			Mimetype:      proto.String(mimeType),
+			URL:           proto.String(up.URL),
+			DirectPath:    proto.String(up.DirectPath),
+			MediaKey:      up.MediaKey,
+			FileEncSHA256: up.FileEncSHA256,
+			FileSHA256:    up.FileSHA256,
+			FileLength:    proto.Uint64(up.FileLength),
+			ContextInfo:   ctxInfo,
+		}
 	case "audio", "voice":
 		msg.AudioMessage = &waE2E.AudioMessage{
 			Mimetype:      proto.String(mimeType),
@@ -233,7 +246,7 @@ func buildContext(replyToID, replyToSender string, chat types.JID) *waE2E.Contex
 
 func uploadTypeFor(kind string) whatsmeow.MediaType {
 	switch kind {
-	case "image":
+	case "image", "sticker":
 		return whatsmeow.MediaImage
 	case "video":
 		return whatsmeow.MediaVideo

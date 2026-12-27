@@ -280,6 +280,7 @@ internal fun actionLabel(action: ActionType) = when (action) {
     ActionType.REMIND -> "תזכורת"
     ActionType.SCHEDULE -> "שליחה מתוזמנת"
     ActionType.ASK_AI -> "שאל AI"
+    ActionType.STICKER -> "הפוך לסטיקר"
     ActionType.BACKUP -> "גבה הגדרות"
     ActionType.RESTORE -> "שחזר מגיבוי"
     ActionType.IMPORT_COOKIES -> "שמור עוגיות התחברות"

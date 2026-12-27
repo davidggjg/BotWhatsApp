@@ -43,6 +43,9 @@ enum class ActionType {
     /** Ask a language model and reply with the answer. */
     ASK_AI,
 
+    /** Turn the image in this (or the replied-to) message into a sticker. */
+    STICKER,
+
     /** Send a backup of the settings and commands to the user's own chat. */
     BACKUP,
 

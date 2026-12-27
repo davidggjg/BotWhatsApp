@@ -244,6 +244,8 @@ class CommandEngine(private val context: Context) {
                 reply(msg, answer)
             }
 
+            ActionType.STICKER -> sticker(msg)
+
             ActionType.BACKUP -> backup(cmd, msg)
 
             ActionType.RESTORE -> restore(msg)
@@ -296,6 +298,39 @@ class CommandEngine(private val context: Context) {
                     result.directory.deleteRecursively()
                 }
             }
+        }
+    }
+
+    /** Makes a sticker out of a picture and sends it back. */
+    private suspend fun sticker(msg: IncomingMessage) {
+        val targetId = when {
+            msg.mediaType == "image" -> msg.id
+            msg.quotedId.isNotEmpty() && msg.quotedMediaType == "image" -> msg.quotedId
+            else -> throw IllegalStateException("תגיב עם הפקודה על תמונה, או שלח תמונה עם הפקודה")
+        }
+        val info = BotBridge.mediaInfo(targetId).getOrElse {
+            throw IllegalStateException("לא הצלחתי להגיע לתמונה הזו")
+        }
+        if (info.mediaType != "image") throw IllegalStateException("זו לא תמונה")
+
+        acknowledge(msg, "🎨 מכין סטיקר…", "🎨")
+        val source = File(BotBridge.workDir, "sticker_src_$targetId")
+        val out = File(BotBridge.workDir, "sticker_$targetId.webp")
+        try {
+            BotBridge.downloadMedia(targetId, source).getOrThrow()
+            StickerMaker.fromImage(source, out)
+            BotBridge.sendFile(
+                chat = msg.chat,
+                file = out,
+                kind = "sticker",
+                mimeType = "image/webp",
+                replyToId = msg.id,
+                replyToSender = msg.sender,
+            ).getOrThrow()
+            clearReaction(msg)
+        } finally {
+            source.delete()
+            out.delete()
         }
     }
 

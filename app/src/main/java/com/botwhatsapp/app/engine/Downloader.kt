@@ -7,6 +7,7 @@ import com.botwhatsapp.app.core.LogStore
 import dev.ffmpegkit_maintained.ytdlp.YtDlp
 import dev.ffmpegkit_maintained.ytdlp.YtDlpRequest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -172,7 +173,31 @@ class Downloader(private val context: Context) {
         ?.filter { it.isFile && it.length() > 0 }
         ?.maxByOrNull { it.length() }
 
+    /**
+     * Runs yt-dlp, waiting out a rate limit rather than giving up on it.
+     *
+     * A site answering 429 is not refusing; it is asking us to come back. The
+     * person who typed the command is still waiting, so this waits once, not
+     * five times, and only for a site that said to.
+     */
     private suspend fun runYtDlp(
+        url: String,
+        format: String,
+        target: File,
+        cookies: File?,
+        what: String,
+    ) {
+        try {
+            attempt(url, format, target, cookies, what)
+        } catch (limited: RateLimited) {
+            LogStore.warn("rate limited; waiting ${RETRY_DELAY_MS / 1000}s and trying once more")
+            target.listFiles()?.forEach { it.deleteRecursively() }
+            delay(RETRY_DELAY_MS)
+            attempt(url, format, target, cookies, what)
+        }
+    }
+
+    private suspend fun attempt(
         url: String,
         format: String,
         target: File,
@@ -240,6 +265,9 @@ class Downloader(private val context: Context) {
     /** Thrown when the site has nothing matching the format we asked for. */
     private class NoSuitableFormat(message: String) : IllegalStateException(message)
 
+    /** Thrown when the site asked us to slow down. */
+    private class RateLimited(message: String) : IllegalStateException(message)
+
     /**
      * Turns yt-dlp's output into one line a person can act on, and says which
      * site it was talking about.
@@ -277,7 +305,12 @@ class Downloader(private val context: Context) {
             return IllegalStateException("הסרטון חסום באזור שלך")
         }
         if (has("http error 429", "too many requests", "rate limit", "ip address is blocked")) {
-            return IllegalStateException("$name הגביל זמנית את הבקשות. נסה שוב בעוד כמה דקות")
+            val advice = if (site != null && BotApp.cookies.forUrl(url) == null) {
+                " קובץ cookies של החשבון שלך מקטין את זה מאוד."
+            } else {
+                ""
+            }
+            return RateLimited("$name הגביל זמנית את הבקשות. נסה שוב בעוד כמה דקות.$advice")
         }
         if (has(
                 "video unavailable", "has been removed", "does not exist", "no longer available",
@@ -327,6 +360,9 @@ class Downloader(private val context: Context) {
 
     companion object {
         private const val UPDATE_INTERVAL_MS = 7L * 24 * 60 * 60 * 1000
+
+        /** Long enough for a rate limit to lift, short enough to keep waiting for. */
+        private const val RETRY_DELAY_MS = 25_000L
 
         private const val AUDIO_FORMAT = "ba[ext=m4a]/ba[acodec^=mp4a]/ba[ext=mp3]/ba/b"
 

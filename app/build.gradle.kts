@@ -28,8 +28,8 @@ android {
         applicationId = "com.botwhatsapp.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         // The gomobile AAR is built for 64-bit ARM only (real phones).
         ndk { abiFilters += listOf("arm64-v8a") }
     }

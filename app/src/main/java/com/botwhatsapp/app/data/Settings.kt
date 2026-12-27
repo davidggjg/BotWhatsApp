@@ -88,16 +88,18 @@ class Settings(private val context: Context) {
      * presence while we are available, so turning it on is a trade.
      */
     /**
-     * Whether the bot leaves no trace in chats that are not the user's own.
+     * Forces every command to leave no trace in chats that are not the user's
+     * own: no reply, no emoji reaction, no "typing", no read receipt, and the
+     * result delivered to the saved messages instead.
      *
-     * On - the default - a command used in someone else's chat produces
-     * nothing there: no reply, no emoji reaction, no "typing", no read
-     * receipt. The result arrives in the user's own saved messages instead.
-     * The other person has no part in a command they did not send, and an
-     * emoji appearing under their message is as visible to them as a reply.
+     * Off by default, because where a result belongs depends on the command.
+     * A sticker or a download is usually meant for the conversation; a
+     * transcript of what the other person just said, or a summary of the
+     * chat, is not. Each command carries its own answer, and this switch
+     * overrides them all at once.
      */
     val quietElsewhere: Flow<Boolean> =
-        context.dataStore.data.map { it[Keys.QUIET_ELSEWHERE] ?: true }
+        context.dataStore.data.map { it[Keys.QUIET_ELSEWHERE] ?: false }
 
     val appearOnline: Flow<Boolean> = context.dataStore.data.map { it[Keys.APPEAR_ONLINE] ?: false }
     val dailyActionLimit: Flow<Int> = context.dataStore.data.map { it[Keys.DAILY_ACTION_LIMIT] ?: 300 }

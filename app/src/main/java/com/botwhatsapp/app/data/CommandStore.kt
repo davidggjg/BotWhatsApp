@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
  */
 class CommandStore(context: Context) {
 
-    private val helper = object : SQLiteOpenHelper(context, "bot.db", null, 1) {
+    private val helper = object : SQLiteOpenHelper(context, "bot.db", null, 2) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL(
                 """
@@ -34,13 +34,20 @@ class CommandStore(context: Context) {
                     enabled INTEGER NOT NULL DEFAULT 1,
                     cooldown INTEGER NOT NULL DEFAULT 0,
                     owner_only INTEGER NOT NULL DEFAULT 1,
+                    delivery TEXT NOT NULL DEFAULT 'AUTO',
                     created_at INTEGER NOT NULL
                 )
                 """.trimIndent(),
             )
         }
 
-        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+            // Commands written before results could be routed keep AUTO, which
+            // is the behaviour they already had.
+            if (oldVersion < 2) {
+                db.execSQL("ALTER TABLE commands ADD COLUMN delivery TEXT NOT NULL DEFAULT 'AUTO'")
+            }
+        }
     }
 
     private val _commands = MutableStateFlow<List<Command>>(emptyList())
@@ -111,6 +118,7 @@ class CommandStore(context: Context) {
         put("chat_filter", chatFilter)
         put("require_reply", if (requireReply) 1 else 0)
         put("action", action.name)
+        put("delivery", delivery.name)
         put("payload", payload)
         put("options", options)
         put("enabled", if (enabled) 1 else 0)
@@ -130,6 +138,7 @@ class CommandStore(context: Context) {
         chatFilter = str("chat_filter"),
         requireReply = getInt(getColumnIndexOrThrow("require_reply")) == 1,
         action = runCatching { ActionType.valueOf(str("action")) }.getOrDefault(ActionType.SEND_TEXT),
+        delivery = runCatching { Delivery.valueOf(str("delivery")) }.getOrDefault(Delivery.AUTO),
         payload = str("payload"),
         options = str("options"),
         enabled = getInt(getColumnIndexOrThrow("enabled")) == 1,

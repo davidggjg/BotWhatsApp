@@ -64,13 +64,14 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
             SwitchRow("הפעלה אוטומטית אחרי הדלקת הטלפון", settings.autoStartOnBoot, scope) {
                 settings.setAutoStartOnBoot(it)
             }
-            SwitchRow("בלתי נראה בצ'אטים של אחרים", settings.quietElsewhere, scope) {
+            SwitchRow("הכל שקט בצ'אטים של אחרים", settings.quietElsewhere, scope) {
                 settings.setQuietElsewhere(it)
             }
             Text(
-                "דלוק: פקודה שאתה כותב בצ'אט עם מישהו אחר לא משאירה שם כלום — " +
-                    "לא תשובה, לא אימוג'י, לא \"מקליד\" ולא סימון כנקרא. " +
-                    "התוצאה מגיעה להודעות השמורות שלך עם שורה שאומרת מאיזו שיחה.",
+                "דלוק: אף פקודה לא משאירה כלום בצ'אט של מישהו אחר — לא תשובה, " +
+                    "לא אימוג'י, לא \"מקליד\" ולא סימון כנקרא, והכל מגיע להודעות " +
+                    "השמורות. כבוי: כל פקודה מחליטה בעצמה, לפי ההגדרה שלה " +
+                    "בלשונית פקודות.",
                 style = MaterialTheme.typography.bodySmall,
             )
             SwitchRow("סמן הודעות כנקראו", settings.markRead, scope) { settings.setMarkRead(it) }

@@ -8,6 +8,25 @@ enum class MatchType { EXACT, PREFIX, CONTAINS, REGEX, ANY }
 /** Which chats a command is allowed to fire in. */
 enum class Scope { SELF_CHAT, ALL_CHATS, GROUPS, DIRECT_ONLY, SPECIFIC }
 
+/**
+ * Where a command's result goes when it was used in someone else's chat.
+ *
+ * In the user's own chat there is nothing to decide. Elsewhere there are only
+ * two real places: the conversation, where the other person sees it too, and
+ * the user's own saved messages, where nobody else does. WhatsApp has no
+ * message that only one side of a chat can see.
+ */
+enum class Delivery {
+    /** Whatever suits this kind of command — see [Command.deliversPrivately]. */
+    AUTO,
+
+    /** Into the conversation. The other person sees it. */
+    CHAT,
+
+    /** To the user's own saved messages. Nothing appears in the conversation. */
+    SAVED,
+}
+
 /** What the command does when it fires. */
 enum class ActionType {
     /** Reply with [Command.payload] verbatim. */
@@ -95,6 +114,8 @@ data class Command(
     /** When true the command only fires if the message is a reply to another. */
     val requireReply: Boolean = false,
     val action: ActionType = ActionType.SEND_TEXT,
+    /** Where the result goes when the command is used in someone else's chat. */
+    val delivery: Delivery = Delivery.AUTO,
     /** Action-specific data: reply text, link, file path, target chats, options. */
     val payload: String = "",
     /** Extra options as JSON, e.g. {"format":"audio","quality":"720"}. */
@@ -113,3 +134,26 @@ data class Command(
         else -> body.trim()
     }
 }
+
+/**
+ * Whether this kind of command's result belongs to the user alone.
+ *
+ * A sticker or a download is something to put in the conversation — that is
+ * usually why it was asked for. A transcript of what someone just said, a
+ * summary of the conversation, a saved copy of their status or a reminder to
+ * self are not: posting those back would show the other person that they were
+ * being transcribed, summarised or saved.
+ */
+val ActionType.deliversPrivately: Boolean
+    get() = this in setOf(
+        ActionType.TRANSCRIBE,
+        ActionType.TRANSCRIBE_AND_SPEAK,
+        ActionType.SUMMARIZE,
+        ActionType.SAVE_MEDIA,
+        ActionType.BACKUP,
+        ActionType.RESTORE,
+        ActionType.IMPORT_COOKIES,
+        ActionType.ALARM,
+        ActionType.REMIND,
+        ActionType.SCHEDULE,
+    )

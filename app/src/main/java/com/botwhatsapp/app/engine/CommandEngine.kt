@@ -8,6 +8,8 @@ import com.botwhatsapp.app.core.LogStore
 import com.botwhatsapp.app.data.ActionType
 import com.botwhatsapp.app.data.BackupFile
 import com.botwhatsapp.app.data.Command
+import com.botwhatsapp.app.data.Delivery
+import com.botwhatsapp.app.data.deliversPrivately
 import com.botwhatsapp.app.data.CookieJar
 import com.botwhatsapp.app.data.MatchType
 import com.botwhatsapp.app.data.Reminder
@@ -87,11 +89,16 @@ class CommandEngine(private val context: Context) {
         lastFired[key] = now
 
         LogStore.info("running '${command.name}' (${command.action}) in ${msg.chat}")
-        runCatching { execute(command, msg) }
-            .onFailure {
-                LogStore.error("'${command.name}' failed: ${it.message}")
-                report(msg, "⚠️ ${command.name}: ${it.message}", "❌")
-            }
+        current = command
+        try {
+            runCatching { execute(command, msg) }
+                .onFailure {
+                    LogStore.error("'${command.name}' failed: ${it.message}")
+                    report(msg, "⚠️ ${command.name}: ${it.message}", "❌")
+                }
+        } finally {
+            current = null
+        }
         return true
     }
 
@@ -173,6 +180,18 @@ class CommandEngine(private val context: Context) {
     // -----------------------------------------------------------------
     // Actions
     // -----------------------------------------------------------------
+
+    /**
+     * The command being carried out, so the helpers that send things know
+     * where its result belongs without every one of them taking it as an
+     * argument.
+     *
+     * Safe because messages are handled one at a time: the service collects
+     * them in a single sequential flow, so a second command cannot start
+     * while this one is still running.
+     */
+    @Volatile
+    private var current: Command? = null
 
     private suspend fun execute(cmd: Command, msg: IncomingMessage) {
         // A read receipt is as visible to the other person as a reply, so it
@@ -719,8 +738,19 @@ class CommandEngine(private val context: Context) {
      * the bot. The other person did not ask for it and should not see a reply,
      * an emoji under their message, or a "typing" indicator because of it.
      */
-    private suspend fun quiet(msg: IncomingMessage): Boolean =
-        !msg.isSelfChat && settings.quietElsewhere.first()
+    private suspend fun quiet(msg: IncomingMessage): Boolean {
+        if (msg.isSelfChat) return false
+        val cmd = current
+        return when (cmd?.delivery) {
+            Delivery.CHAT -> false
+            Delivery.SAVED -> true
+            // AUTO, or an action running outside a command: everything is
+            // private if the global switch says so, otherwise it depends on
+            // what the command produces.
+            else -> settings.quietElsewhere.first() ||
+                (cmd?.action?.deliversPrivately ?: true)
+        }
+    }
 
     /** Where this command's output belongs: here, or the user's own chat. */
     private suspend fun outputChat(msg: IncomingMessage): String =

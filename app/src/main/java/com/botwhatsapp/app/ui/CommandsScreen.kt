@@ -37,8 +37,10 @@ import androidx.compose.ui.unit.dp
 import com.botwhatsapp.app.BotApp
 import com.botwhatsapp.app.data.ActionType
 import com.botwhatsapp.app.data.Command
+import com.botwhatsapp.app.data.Delivery
 import com.botwhatsapp.app.data.MatchType
 import com.botwhatsapp.app.data.Scope
+import com.botwhatsapp.app.data.deliversPrivately
 
 @Composable
 fun CommandsScreen(modifier: Modifier = Modifier) {
@@ -189,6 +191,12 @@ private fun CommandEditor(
                     selected = draft.action,
                     render = ::actionLabel,
                 ) { draft = draft.copy(action = it) }
+                EnumPicker(
+                    label = "לאן התוצאה מגיעה (בצ'אט של מישהו אחר)",
+                    options = Delivery.entries,
+                    selected = draft.delivery,
+                    render = { deliveryLabel(it, draft.action) },
+                ) { draft = draft.copy(delivery = it) }
                 OutlinedTextField(
                     value = draft.payload,
                     onValueChange = { draft = draft.copy(payload = it) },
@@ -257,6 +265,17 @@ internal fun matchLabel(type: MatchType) = when (type) {
     MatchType.CONTAINS -> "מכיל את המילה"
     MatchType.REGEX -> "ביטוי רגולרי"
     MatchType.ANY -> "כל הודעה"
+}
+
+/** What each destination means for this particular action. */
+internal fun deliveryLabel(delivery: Delivery, action: ActionType) = when (delivery) {
+    Delivery.AUTO -> if (action.deliversPrivately) {
+        "ברירת מחדל · להודעות השמורות"
+    } else {
+        "ברירת מחדל · לצ'אט"
+    }
+    Delivery.CHAT -> "לצ'אט — האדם השני רואה"
+    Delivery.SAVED -> "להודעות השמורות — רק אתה רואה"
 }
 
 internal fun scopeLabel(scope: Scope) = when (scope) {

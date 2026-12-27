@@ -19,6 +19,7 @@ class ModuleRegistry(private val android: Context) {
         CommandsModule(android),
         CallBlockerModule(),
         StatusSaverModule(),
+        AiChatModule(),
         DeletedMessagesModule(),
         AutoReplyModule(),
     )

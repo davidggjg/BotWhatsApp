@@ -64,6 +64,12 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
             }
             SwitchRow("סמן הודעות כנקראו", settings.markRead, scope) { settings.setMarkRead(it) }
             SwitchRow("הצג 'מקליד…' לפני תשובה", settings.showTyping, scope) { settings.setShowTyping(it) }
+            SwitchRow("להופיע אונליין", settings.appearOnline, scope) { settings.setAppearOnline(it) }
+            Text(
+                "כבוי = אף אחד לא רואה שאתה מחובר רק בגלל שהבוט רץ. " +
+                    "המחיר: וואטסאפ גם לא שולח לבוט מי מחובר אצל אחרים.",
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
 
         BlueTtsSettingsSection()

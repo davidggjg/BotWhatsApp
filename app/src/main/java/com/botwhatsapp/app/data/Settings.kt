@@ -28,6 +28,7 @@ class Settings(private val context: Context) {
         val REPLY_DELAY_MS = intPreferencesKey("reply_delay_ms")
         val MARK_READ = booleanPreferencesKey("mark_read")
         val SHOW_TYPING = booleanPreferencesKey("show_typing")
+        val APPEAR_ONLINE = booleanPreferencesKey("appear_online")
         val DAILY_ACTION_LIMIT = intPreferencesKey("daily_action_limit")
         val SEED_VERSION = intPreferencesKey("starter_commands_version")
         val YTDLP_UPDATED_AT = longPreferencesKey("ytdlp_updated_at")
@@ -66,6 +67,16 @@ class Settings(private val context: Context) {
 
     val markRead: Flow<Boolean> = context.dataStore.data.map { it[Keys.MARK_READ] ?: true }
     val showTyping: Flow<Boolean> = context.dataStore.data.map { it[Keys.SHOW_TYPING] ?: true }
+
+    /**
+     * Whether the bot shows the user as online whenever it is running.
+     *
+     * Off by default. A bot that is always online tells everyone in the contact
+     * list that the phone is awake at four in the morning, which is not
+     * something the user asked to broadcast. WhatsApp only sends other people's
+     * presence while we are available, so turning it on is a trade.
+     */
+    val appearOnline: Flow<Boolean> = context.dataStore.data.map { it[Keys.APPEAR_ONLINE] ?: false }
     val dailyActionLimit: Flow<Int> = context.dataStore.data.map { it[Keys.DAILY_ACTION_LIMIT] ?: 300 }
 
     /** When yt-dlp was last refreshed from PyPI; 0 means never. */
@@ -96,6 +107,7 @@ class Settings(private val context: Context) {
     suspend fun setReplyDelayMs(value: Int) = put(Keys.REPLY_DELAY_MS, value)
     suspend fun setMarkRead(value: Boolean) = put(Keys.MARK_READ, value)
     suspend fun setShowTyping(value: Boolean) = put(Keys.SHOW_TYPING, value)
+    suspend fun setAppearOnline(value: Boolean) = put(Keys.APPEAR_ONLINE, value)
     suspend fun setDailyActionLimit(value: Int) = put(Keys.DAILY_ACTION_LIMIT, value)
     suspend fun setStarterCommandsVersion(value: Int) = put(Keys.SEED_VERSION, value)
     suspend fun setYtdlpUpdatedAt(value: Long) = put(Keys.YTDLP_UPDATED_AT, value)

@@ -40,6 +40,9 @@ enum class ActionType {
      */
     IMPORT_COOKIES,
 
+    /** Ask a language model and reply with the answer. */
+    ASK_AI,
+
     /** Set a clock alarm on the phone, parsed from the message. */
     ALARM,
 

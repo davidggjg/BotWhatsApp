@@ -24,6 +24,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
@@ -125,6 +126,11 @@ class BotService : Service() {
                         ConnState.STOPPED -> "מופסק"
                     },
                 )
+                if (state == ConnState.CONNECTED) {
+                    // WhatsApp wants a presence update once per connection; it
+                    // decides from this whether to show the user as online.
+                    BotBridge.setAvailability(BotApp.settings.appearOnline.first())
+                }
                 if (state == ConnState.LOGGED_OUT) {
                     alert("נדרש חיבור מחדש", "המכשיר הוסר מרשימת המכשירים המקושרים. פתח את האפליקציה וסרוק ברקוד.")
                 }

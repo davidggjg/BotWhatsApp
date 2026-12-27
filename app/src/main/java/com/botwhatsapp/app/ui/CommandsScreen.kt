@@ -279,6 +279,7 @@ internal fun actionLabel(action: ActionType) = when (action) {
     ActionType.ALARM -> "קבע התראה"
     ActionType.REMIND -> "תזכורת"
     ActionType.SCHEDULE -> "שליחה מתוזמנת"
+    ActionType.ASK_AI -> "שאל AI"
     ActionType.IMPORT_COOKIES -> "שמור עוגיות התחברות"
 }
 
@@ -287,5 +288,6 @@ private fun payloadLabel(action: ActionType) = when (action) {
     ActionType.SEND_LINK -> "הקישור (אפשר להוסיף טקסט לפניו)"
     ActionType.SEND_FILE -> "נתיב מלא לקובץ בטלפון"
     ActionType.FORWARD -> "יעדים: מספרים מופרדים בפסיק"
+    ActionType.ASK_AI -> "הוראות למודל (ריק = ברירת מחדל)"
     else -> "פרמטרים (לא חובה)"
 }

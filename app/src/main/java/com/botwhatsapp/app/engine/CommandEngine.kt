@@ -223,6 +223,26 @@ class CommandEngine(private val context: Context) {
                 reply(msg, spec)
             }
 
+            ActionType.ASK_AI -> {
+                val question = cmd.argumentOf(msg.body).ifBlank { msg.quotedText }
+                if (question.isBlank()) {
+                    throw IllegalStateException("מה לשאול? כתוב שאלה אחרי הפקודה, או תגיב על הודעה")
+                }
+                acknowledge(msg, "🤔 חושב…", "🤔")
+                // cmd.payload holds the instructions, so one bot can carry
+                // several differently-behaved commands: ask, translate, sum up.
+                val instructions = cmd.payload.ifBlank { ASK_AI_PROMPT }
+                val answer = GroqChat.complete(
+                    listOf(
+                        GroqChat.Turn("system", instructions),
+                        GroqChat.Turn("user", question),
+                    ),
+                    model = cmd.options.trim().ifBlank { GroqChat.DEFAULT_MODEL },
+                )
+                clearReaction(msg)
+                reply(msg, answer)
+            }
+
             ActionType.IMPORT_COOKIES -> importCookies(cmd, msg)
 
             ActionType.REMIND -> remind(cmd, msg)
@@ -475,6 +495,9 @@ class CommandEngine(private val context: Context) {
     private companion object {
         /** A browser's cookie export is a few kilobytes; anything larger is not one. */
         const val MAX_COOKIES_BYTES = 512L * 1024
+
+        const val ASK_AI_PROMPT =
+            "ענה בעברית, קצר וברור. אם אתה לא יודע — תגיד שאתה לא יודע, אל תמציא."
     }
 
     /** Substitutes template variables in a command payload. */

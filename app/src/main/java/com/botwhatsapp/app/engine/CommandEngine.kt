@@ -6,6 +6,7 @@ import com.botwhatsapp.app.core.BotBridge
 import com.botwhatsapp.app.core.IncomingMessage
 import com.botwhatsapp.app.core.LogStore
 import com.botwhatsapp.app.data.ActionType
+import com.botwhatsapp.app.data.BackupFile
 import com.botwhatsapp.app.data.Command
 import com.botwhatsapp.app.data.CookieJar
 import com.botwhatsapp.app.data.MatchType
@@ -243,6 +244,10 @@ class CommandEngine(private val context: Context) {
                 reply(msg, answer)
             }
 
+            ActionType.BACKUP -> backup(cmd, msg)
+
+            ActionType.RESTORE -> restore(msg)
+
             ActionType.IMPORT_COOKIES -> importCookies(cmd, msg)
 
             ActionType.REMIND -> remind(cmd, msg)
@@ -275,6 +280,69 @@ class CommandEngine(private val context: Context) {
                     result.directory.deleteRecursively()
                 }
             }
+        }
+    }
+
+    /**
+     * Writes a backup and sends it to the user's own chat.
+     *
+     * WhatsApp is where the file is least likely to be lost: it survives a
+     * wiped phone, and the user already has it with them. Secrets stay out
+     * unless the command is written with "הכל", because a backup travels
+     * wherever the file does.
+     */
+    private suspend fun backup(cmd: Command, msg: IncomingMessage) {
+        if (!msg.isSelfChat) {
+            throw IllegalStateException("גיבוי נשלח רק להודעות השמורות שלך")
+        }
+        val withSecrets = cmd.argumentOf(msg.body).contains("הכל") ||
+            cmd.options.contains("secrets", ignoreCase = true)
+        val stamp = java.text.SimpleDateFormat("yyyy-MM-dd_HHmm", java.util.Locale.US)
+            .format(java.util.Date())
+        val file = File(BotBridge.workDir, "botwhatsapp_backup_$stamp.json")
+        try {
+            file.writeText(BackupFile.export(context, withSecrets))
+            val note = if (withSecrets) {
+                "⚠️ כולל את מפתח ה-Groq. אל תעביר את הקובץ הזה לאף אחד."
+            } else {
+                "בלי מפתחות. לגיבוי שכולל אותם: \"${cmd.trigger} הכל\"."
+            }
+            BotBridge.sendFile(
+                chat = msg.chat,
+                file = file,
+                kind = "document",
+                caption = "גיבוי הגדרות ופקודות · $stamp\n$note",
+                mimeType = "application/json",
+            ).getOrThrow()
+        } finally {
+            file.delete()
+        }
+    }
+
+    /** Restores from a backup file the user replied to. */
+    private suspend fun restore(msg: IncomingMessage) {
+        if (!msg.isSelfChat) {
+            throw IllegalStateException("שחזור אפשרי רק מההודעות השמורות שלך")
+        }
+        val targetId = when {
+            msg.hasMedia -> msg.id
+            msg.quotedId.isNotEmpty() && msg.quotedMediaType.isNotBlank() -> msg.quotedId
+            else -> throw IllegalStateException("תגיב עם הפקודה על קובץ הגיבוי")
+        }
+        val info = BotBridge.mediaInfo(targetId).getOrElse {
+            throw IllegalStateException("לא הצלחתי להגיע לקובץ הזה")
+        }
+        if (info.fileLength > MAX_BACKUP_BYTES) {
+            throw IllegalStateException("הקובץ גדול מדי בשביל גיבוי")
+        }
+        val file = File(BotBridge.workDir, "restore_$targetId.json")
+        try {
+            BotBridge.downloadMedia(targetId, file).getOrThrow()
+            val summary = BackupFile.restore(file.readText(), replaceCommands = true)
+            BotApp.commands.refresh()
+            reply(msg, "♻️ $summary")
+        } finally {
+            file.delete()
         }
     }
 
@@ -495,6 +563,8 @@ class CommandEngine(private val context: Context) {
     private companion object {
         /** A browser's cookie export is a few kilobytes; anything larger is not one. */
         const val MAX_COOKIES_BYTES = 512L * 1024
+
+        const val MAX_BACKUP_BYTES = 4L * 1024 * 1024
 
         const val ASK_AI_PROMPT =
             "ענה בעברית, קצר וברור. אם אתה לא יודע — תגיד שאתה לא יודע, אל תמציא."

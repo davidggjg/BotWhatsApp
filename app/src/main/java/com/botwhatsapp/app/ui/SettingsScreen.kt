@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import com.botwhatsapp.app.BotApp
+import com.botwhatsapp.app.data.BackupFile
 import com.botwhatsapp.app.data.CookieJar
 import com.botwhatsapp.app.engine.BlueTtsClient
 import com.botwhatsapp.app.engine.BlueTtsVoice
@@ -141,6 +142,10 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
                 style = MaterialTheme.typography.bodySmall,
             )
             if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodySmall)
+        }
+
+        Section("גיבוי ושחזור") {
+            BackupRow()
         }
 
         Section("עוגיות התחברות") {
@@ -411,4 +416,89 @@ private fun CookieRow(site: CookieJar.Site) {
             }
         }
     }
+}
+
+/**
+ * Writes the settings and commands to a file, and reads one back.
+ *
+ * The WhatsApp session is not in it — those keys are the account itself, and a
+ * copy would not work on another phone anyway. Re-pairing takes ten seconds.
+ */
+@Composable
+private fun BackupRow() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var note by remember { mutableStateOf("") }
+    var withSecrets by remember { mutableStateOf(false) }
+
+    val save = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            note = runCatching {
+                val text = BackupFile.export(context, withSecrets)
+                context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
+                    ?: error("לא ניתן לכתוב לקובץ")
+                "הגיבוי נשמר"
+            }.getOrElse { "הגיבוי נכשל: ${it.message}" }
+        }
+    }
+
+    val load = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            note = runCatching {
+                val text = context.contentResolver.openInputStream(uri)
+                    ?.use { it.readBytes().toString(Charsets.UTF_8) }
+                    ?: error("לא ניתן לקרוא את הקובץ")
+                val summary = BackupFile.restore(text, replaceCommands = true)
+                BotApp.commands.refresh()
+                summary
+            }.getOrElse { "השחזור נכשל: ${it.message}" }
+        }
+    }
+
+    Text(
+        "הגדרות, פקודות והגדרות המודולים. החיבור לוואטסאפ עצמו לא נכלל — " +
+            "אחרי שחזור פשוט סורקים ברקוד מחדש.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text("לכלול את מפתח ה-Groq")
+            Text(
+                "כבוי = הקובץ בטוח להעברה. דלוק = מי שמקבל אותו מקבל גם את המפתח.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        Switch(checked = withSecrets, onCheckedChange = { withSecrets = it })
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Button(
+            onClick = {
+                val stamp = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+                    .format(java.util.Date())
+                save.launch("botwhatsapp_backup_$stamp.json")
+            },
+        ) { Text("גבה לקובץ") }
+        Button(onClick = { load.launch(arrayOf("application/json", "text/*")) }) {
+            Text("שחזר מקובץ")
+        }
+    }
+    Text(
+        "בוואטסאפ: \"גיבוי\" בהודעות השמורות שולח את הקובץ לעצמך, " +
+            "ותגובה עליו עם \"שחזור\" מחזירה אותו.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    if (note.isNotEmpty()) Text(note, style = MaterialTheme.typography.bodySmall)
 }

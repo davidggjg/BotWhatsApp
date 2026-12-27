@@ -26,6 +26,21 @@ class ModuleStore(private val context: Context) {
 
     fun scope(id: String): Scoped = Scoped(context, id)
 
+    /** Every module's stored state, for a backup. */
+    suspend fun exportAll(): Map<String, Any> =
+        context.moduleDataStore.data.first().asMap().entries
+            .associate { (key, value) -> key.name to value }
+
+    suspend fun importAll(values: Map<String, Any>) {
+        context.moduleDataStore.edit { prefs ->
+            values.forEach { (name, value) ->
+                @Suppress("UNCHECKED_CAST")
+                val key = BackupFile.keyFor(name, value) as? Preferences.Key<Any>
+                if (key != null) prefs[key] = value
+            }
+        }
+    }
+
     class Scoped internal constructor(private val context: Context, private val id: String) {
 
         private fun name(key: String) = "mod.$id.$key"

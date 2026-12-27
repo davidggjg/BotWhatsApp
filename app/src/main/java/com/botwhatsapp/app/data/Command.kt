@@ -43,6 +43,12 @@ enum class ActionType {
     /** Ask a language model and reply with the answer. */
     ASK_AI,
 
+    /** Send a backup of the settings and commands to the user's own chat. */
+    BACKUP,
+
+    /** Restore settings and commands from a backup file in the chat. */
+    RESTORE,
+
     /** Set a clock alarm on the phone, parsed from the message. */
     ALARM,
 

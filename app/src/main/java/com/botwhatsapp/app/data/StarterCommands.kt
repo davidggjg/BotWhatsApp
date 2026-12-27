@@ -11,9 +11,23 @@ object StarterCommands {
      * Bumped when commands are added. Existing installs then receive only the
      * ones they do not already have, matched by trigger.
      */
-    const val VERSION = 6
+    const val VERSION = 7
 
     fun all(): List<Command> = listOf(
+        Command(
+            name = "גיבוי",
+            trigger = "גיבוי",
+            matchType = MatchType.PREFIX,
+            scope = Scope.SELF_CHAT,
+            action = ActionType.BACKUP,
+        ),
+        Command(
+            name = "שחזור",
+            trigger = "שחזור",
+            matchType = MatchType.EXACT,
+            scope = Scope.SELF_CHAT,
+            action = ActionType.RESTORE,
+        ),
         Command(
             name = "שאל",
             trigger = "שאל",

@@ -1,6 +1,7 @@
 package com.botwhatsapp.app.data
 
 import android.content.Context
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -8,6 +9,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.dataStore by preferencesDataStore("bot_settings")
@@ -115,6 +117,22 @@ class Settings(private val context: Context) {
     suspend fun setBlueTtsEnabled(value: Boolean) = put(Keys.BLUE_TTS_ENABLED, value)
     suspend fun setBlueTtsVoice(value: String) = put(Keys.BLUE_TTS_VOICE, value)
     suspend fun setBlueTtsBaseUrl(value: String) = put(Keys.BLUE_TTS_BASE_URL, value.trim().trimEnd('/'))
+
+    /** Every stored preference, for a backup. Keys are DataStore's own names. */
+    suspend fun exportAll(): Map<String, Any> =
+        context.dataStore.data.first().asMap().entries
+            .associate { (key, value) -> key.name to value }
+
+    /** Writes preferences back from a backup, leaving anything absent alone. */
+    suspend fun importAll(values: Map<String, Any>) {
+        context.dataStore.edit { prefs ->
+            values.forEach { (name, value) ->
+                @Suppress("UNCHECKED_CAST")
+                val key = BackupFile.keyFor(name, value) as? Preferences.Key<Any>
+                if (key != null) prefs[key] = value
+            }
+        }
+    }
 
     private suspend fun <T> put(key: androidx.datastore.preferences.core.Preferences.Key<T>, value: T) {
         context.dataStore.edit { it[key] = value }

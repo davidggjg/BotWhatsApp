@@ -175,7 +175,9 @@ class CommandEngine(private val context: Context) {
     // -----------------------------------------------------------------
 
     private suspend fun execute(cmd: Command, msg: IncomingMessage) {
-        if (settings.markRead.first()) {
+        // A read receipt is as visible to the other person as a reply, so it
+        // is part of leaving no trace rather than a separate choice.
+        if (settings.markRead.first() && !quiet(msg)) {
             BotBridge.markRead(msg.chat, msg.id, msg.sender)
         }
         delay(settings.replyDelayMs.first().toLong())
@@ -188,14 +190,7 @@ class CommandEngine(private val context: Context) {
             ActionType.SEND_FILE -> {
                 val file = File(cmd.payload)
                 if (!file.exists()) throw IllegalStateException("file not found: ${cmd.payload}")
-                sendTyping(msg, "composing")
-                BotBridge.sendFile(
-                    chat = msg.chat,
-                    file = file,
-                    caption = cmd.options,
-                    replyToId = msg.id,
-                    replyToSender = msg.sender,
-                ).getOrThrow()
+                deliverFile(msg, file, kind = "auto", caption = cmd.options)
             }
 
             ActionType.FORWARD -> {
@@ -285,16 +280,13 @@ class CommandEngine(private val context: Context) {
                 acknowledge(msg, "⏳ מוריד…", "⏳")
                 val result = downloader.download(url, mode, settings.maxUploadMb.first())
                 try {
-                    sendTyping(msg, "composing")
-                    BotBridge.sendFile(
-                        chat = msg.chat,
-                        file = result.file,
+                    deliverFile(
+                        msg,
+                        result.file,
                         kind = if (mode == Downloader.Mode.AUDIO) "audio" else "auto",
                         caption = caption.ifBlank { result.title },
                         seconds = result.seconds,
-                        replyToId = msg.id,
-                        replyToSender = msg.sender,
-                    ).getOrThrow()
+                    )
                     clearReaction(msg)
                 } finally {
                     result.directory.deleteRecursively()
@@ -321,14 +313,7 @@ class CommandEngine(private val context: Context) {
         try {
             BotBridge.downloadMedia(targetId, source).getOrThrow()
             StickerMaker.fromImage(source, out)
-            BotBridge.sendFile(
-                chat = msg.chat,
-                file = out,
-                kind = "sticker",
-                mimeType = "image/webp",
-                replyToId = msg.id,
-                replyToSender = msg.sender,
-            ).getOrThrow()
+            deliverFile(msg, out, kind = "sticker", mimeType = "image/webp")
             clearReaction(msg)
         } finally {
             source.delete()
@@ -549,21 +534,20 @@ class CommandEngine(private val context: Context) {
         sendTyping(msg, "recording")
         val audio = TtsEngine(context).synthesize(text)
         try {
-            BotBridge.sendFile(
-                chat = msg.chat,
-                file = audio.file,
+            deliverFile(
+                msg,
+                audio.file,
                 kind = if (audio.isVoiceNote) "voice" else "audio",
                 mimeType = audio.mimeType,
                 seconds = audio.seconds,
-                replyToId = msg.id,
-                replyToSender = msg.sender,
-            ).getOrThrow()
+            )
         } finally {
             audio.file.delete()
         }
     }
 
     private suspend fun sendTyping(msg: IncomingMessage, state: String) {
+        if (quiet(msg)) return
         if (settings.showTyping.first()) BotBridge.setPresence(msg.chat, state)
     }
 
@@ -572,8 +556,68 @@ class CommandEngine(private val context: Context) {
      * that is a message; in a chat with someone else it is only a reaction on
      * the command, so the other person does not watch the bot think out loud.
      */
+    /**
+     * True when nothing at all should appear in this chat.
+     *
+     * A command the user typed in someone else's chat is between the user and
+     * the bot. The other person did not ask for it and should not see a reply,
+     * an emoji under their message, or a "typing" indicator because of it.
+     */
+    private suspend fun quiet(msg: IncomingMessage): Boolean =
+        !msg.isSelfChat && settings.quietElsewhere.first()
+
+    /** Where this command's output belongs: here, or the user's own chat. */
+    private suspend fun outputChat(msg: IncomingMessage): String =
+        if (quiet(msg)) BotBridge.selfChatJid().ifBlank { msg.chat } else msg.chat
+
+    /** Which chat the result came from, for a line under it. */
+    private fun origin(msg: IncomingMessage): String =
+        if (msg.isGroup) msg.chat.substringBefore('@') else msg.chatUser
+
     private suspend fun acknowledge(msg: IncomingMessage, text: String, emoji: String) {
-        if (msg.isSelfChat) reply(msg, text) else react(msg, emoji)
+        when {
+            msg.isSelfChat -> reply(msg, text)
+            quiet(msg) -> Unit
+            else -> react(msg, emoji)
+        }
+    }
+
+    /**
+     * Sends a file the command produced, to wherever its output belongs.
+     *
+     * In quiet mode it goes to the user's own chat with a line saying which
+     * conversation it came from, so a sticker made in a friend's chat does not
+     * become a sticker sent to that friend.
+     */
+    private suspend fun deliverFile(
+        msg: IncomingMessage,
+        file: java.io.File,
+        kind: String,
+        caption: String = "",
+        mimeType: String = "",
+        seconds: Int = 0,
+    ) {
+        val hidden = quiet(msg)
+        val chat = outputChat(msg)
+        if (!hidden) sendTyping(msg, "composing")
+        BotBridge.sendFile(
+            chat = chat,
+            file = file,
+            kind = kind,
+            caption = if (hidden && caption.isNotBlank()) {
+                "$caption\n\n_מהשיחה עם ${origin(msg)}_"
+            } else {
+                caption
+            },
+            mimeType = mimeType,
+            seconds = seconds,
+            replyToId = if (hidden) "" else msg.id,
+            replyToSender = if (hidden) "" else msg.sender,
+        ).getOrThrow()
+        if (hidden && caption.isBlank()) {
+            BotBridge.sendText(chat, "_מהשיחה עם ${origin(msg)}_")
+                .onFailure { LogStore.warn("could not note the origin: ${it.message}") }
+        }
     }
 
     /**
@@ -586,14 +630,13 @@ class CommandEngine(private val context: Context) {
             reply(msg, text)
             return
         }
-        react(msg, emoji)
+        if (!quiet(msg)) react(msg, emoji)
         val self = BotBridge.selfChatJid()
         if (self.isBlank()) {
             LogStore.warn("no self-chat address yet; reported only in the log: $text")
             return
         }
-        val where = if (msg.isGroup) msg.chat else msg.chatUser
-        BotBridge.sendText(self, "$text\n\n_מהשיחה עם ${where}_")
+        BotBridge.sendText(self, "$text\n\n_מהשיחה עם ${origin(msg)}_")
             .onFailure { LogStore.error("could not report to the self chat: ${it.message}") }
     }
 
@@ -604,11 +647,17 @@ class CommandEngine(private val context: Context) {
 
     /** An empty reaction removes the one already on the message. */
     private suspend fun clearReaction(msg: IncomingMessage) {
-        if (!msg.isSelfChat) runCatching { react(msg, "") }
+        if (msg.isSelfChat || quiet(msg)) return
+        runCatching { react(msg, "") }
     }
 
     private suspend fun reply(msg: IncomingMessage, text: String) {
         if (text.isBlank()) return
+        if (quiet(msg)) {
+            val chat = outputChat(msg)
+            BotBridge.sendText(chat, "$text\n\n_מהשיחה עם ${origin(msg)}_").getOrThrow()
+            return
+        }
         sendTyping(msg, "composing")
         BotBridge.sendText(msg.chat, text, msg.id, msg.sender).getOrThrow()
     }

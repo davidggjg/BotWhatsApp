@@ -116,7 +116,14 @@ func SendFile(chatJID string, path string, kind string, caption string, mimeType
 		// A sticker is an image as far as the upload is concerned; it is the
 		// message type that makes WhatsApp render it without a bubble.
 		msg.StickerMessage = &waE2E.StickerMessage{
-			Mimetype:      proto.String(mimeType),
+			Mimetype: proto.String(mimeType),
+			// WhatsApp lays a sticker out from these rather than from the
+			// file, and some clients show a blank square without them. The
+			// app always produces 512x512, which is the only size WhatsApp
+			// renders.
+			Height:        proto.Uint32(512),
+			Width:         proto.Uint32(512),
+			IsAnimated:    proto.Bool(false),
 			URL:           proto.String(up.URL),
 			DirectPath:    proto.String(up.DirectPath),
 			MediaKey:      up.MediaKey,

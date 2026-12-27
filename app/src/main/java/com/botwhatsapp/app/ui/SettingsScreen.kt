@@ -64,6 +64,15 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
             SwitchRow("הפעלה אוטומטית אחרי הדלקת הטלפון", settings.autoStartOnBoot, scope) {
                 settings.setAutoStartOnBoot(it)
             }
+            SwitchRow("בלתי נראה בצ'אטים של אחרים", settings.quietElsewhere, scope) {
+                settings.setQuietElsewhere(it)
+            }
+            Text(
+                "דלוק: פקודה שאתה כותב בצ'אט עם מישהו אחר לא משאירה שם כלום — " +
+                    "לא תשובה, לא אימוג'י, לא \"מקליד\" ולא סימון כנקרא. " +
+                    "התוצאה מגיעה להודעות השמורות שלך עם שורה שאומרת מאיזו שיחה.",
+                style = MaterialTheme.typography.bodySmall,
+            )
             SwitchRow("סמן הודעות כנקראו", settings.markRead, scope) { settings.setMarkRead(it) }
             SwitchRow("הצג 'מקליד…' לפני תשובה", settings.showTyping, scope) { settings.setShowTyping(it) }
             SwitchRow("להופיע אונליין", settings.appearOnline, scope) { settings.setAppearOnline(it) }

@@ -1,11 +1,8 @@
 package com.botwhatsapp.app.modules
 
-import android.content.ContentValues
-import android.os.Build
-import android.os.Environment
-import android.provider.MediaStore
 import com.botwhatsapp.app.core.BotBridge
 import com.botwhatsapp.app.core.IncomingMessage
+import com.botwhatsapp.app.engine.MediaGallery
 import kotlinx.coroutines.flow.first
 import java.io.File
 import java.text.SimpleDateFormat
@@ -88,14 +85,17 @@ class StatusSaverModule : BotModule {
             return false
         }
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val name = "status_${message.senderUser}_$stamp.${extensionFor(info.mimeType, kind)}"
+        val name = "status_${message.senderUser}_$stamp." +
+            MediaGallery.extensionFor(info.mimeType, kind)
         val temp = File(BotBridge.workDir, name)
         try {
             BotBridge.downloadMedia(message.id, temp).getOrElse {
                 context.warn("status from ${message.senderUser}: download failed (${it.message})")
                 return false
             }
-            val where = publish(context, temp, name, info.mimeType, kind)
+            val where = MediaGallery.save(
+                context.android, temp, name, info.mimeType, kind, ALBUM,
+            )
             if (where == null) {
                 context.warn("status from ${message.senderUser}: could not be saved to the gallery")
                 return false
@@ -122,65 +122,6 @@ class StatusSaverModule : BotModule {
         // them (the archive, for one), so do not claim the message.
         return false
     }
-
-    /**
-     * Writes the file where the gallery will find it.
-     *
-     * From Android 10 an app cannot simply drop a file into a public folder, so
-     * the file goes through MediaStore, which is also what makes it show up in
-     * the gallery straight away rather than after the next media scan.
-     */
-    private fun publish(
-        context: ModuleContext,
-        file: File,
-        name: String,
-        mimeType: String,
-        kind: String,
-    ): String? = runCatching {
-        val resolver = context.android.contentResolver
-        val folder = if (kind == "image") Environment.DIRECTORY_PICTURES else Environment.DIRECTORY_MOVIES
-        val collection = if (kind == "image") {
-            MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-        } else {
-            MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-        }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-                put(MediaStore.MediaColumns.MIME_TYPE, mimeType.ifBlank { fallbackMime(kind) })
-                put(MediaStore.MediaColumns.RELATIVE_PATH, "$folder/$ALBUM")
-                put(MediaStore.MediaColumns.IS_PENDING, 1)
-            }
-            val uri = resolver.insert(collection, values) ?: return@runCatching null
-            resolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } }
-                ?: return@runCatching null
-            resolver.update(
-                uri,
-                ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) },
-                null,
-                null,
-            )
-            uri.toString()
-        } else {
-            @Suppress("DEPRECATION")
-            val dir = File(Environment.getExternalStoragePublicDirectory(folder), ALBUM)
-            dir.mkdirs()
-            val out = File(dir, name)
-            file.copyTo(out, overwrite = true)
-            out.absolutePath
-        }
-    }.getOrNull()
-
-    private fun extensionFor(mimeType: String, kind: String): String = when {
-        mimeType.contains("png") -> "png"
-        mimeType.contains("webp") -> "webp"
-        mimeType.contains("jpeg") || mimeType.contains("jpg") -> "jpg"
-        kind == "image" -> "jpg"
-        else -> "mp4"
-    }
-
-    private fun fallbackMime(kind: String) = if (kind == "image") "image/jpeg" else "video/mp4"
 
     private companion object {
         const val ONLY_FROM = "only_from"

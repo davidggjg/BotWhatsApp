@@ -32,6 +32,7 @@ class Settings(private val context: Context) {
         val MARK_READ = booleanPreferencesKey("mark_read")
         val SHOW_TYPING = booleanPreferencesKey("show_typing")
         val APPEAR_ONLINE = booleanPreferencesKey("appear_online")
+        val QUIET_ELSEWHERE = booleanPreferencesKey("quiet_elsewhere")
         val DAILY_ACTION_LIMIT = intPreferencesKey("daily_action_limit")
         val SEED_VERSION = intPreferencesKey("starter_commands_version")
         val YTDLP_UPDATED_AT = longPreferencesKey("ytdlp_updated_at")
@@ -86,6 +87,18 @@ class Settings(private val context: Context) {
      * something the user asked to broadcast. WhatsApp only sends other people's
      * presence while we are available, so turning it on is a trade.
      */
+    /**
+     * Whether the bot leaves no trace in chats that are not the user's own.
+     *
+     * On - the default - a command used in someone else's chat produces
+     * nothing there: no reply, no emoji reaction, no "typing", no read
+     * receipt. The result arrives in the user's own saved messages instead.
+     * The other person has no part in a command they did not send, and an
+     * emoji appearing under their message is as visible to them as a reply.
+     */
+    val quietElsewhere: Flow<Boolean> =
+        context.dataStore.data.map { it[Keys.QUIET_ELSEWHERE] ?: true }
+
     val appearOnline: Flow<Boolean> = context.dataStore.data.map { it[Keys.APPEAR_ONLINE] ?: false }
     val dailyActionLimit: Flow<Int> = context.dataStore.data.map { it[Keys.DAILY_ACTION_LIMIT] ?: 300 }
 
@@ -119,6 +132,7 @@ class Settings(private val context: Context) {
     suspend fun setMarkRead(value: Boolean) = put(Keys.MARK_READ, value)
     suspend fun setShowTyping(value: Boolean) = put(Keys.SHOW_TYPING, value)
     suspend fun setAppearOnline(value: Boolean) = put(Keys.APPEAR_ONLINE, value)
+    suspend fun setQuietElsewhere(value: Boolean) = put(Keys.QUIET_ELSEWHERE, value)
     suspend fun setDailyActionLimit(value: Int) = put(Keys.DAILY_ACTION_LIMIT, value)
     suspend fun setStarterCommandsVersion(value: Int) = put(Keys.SEED_VERSION, value)
     suspend fun setYtdlpUpdatedAt(value: Long) = put(Keys.YTDLP_UPDATED_AT, value)

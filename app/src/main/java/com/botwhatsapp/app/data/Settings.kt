@@ -25,6 +25,7 @@ class Settings(private val context: Context) {
         val TIKTOK_FALLBACK = booleanPreferencesKey("tiktok_fallback")
         val ALLOWLIST = stringPreferencesKey("allowlist")
         val GROQ_KEY = stringPreferencesKey("groq_api_key")
+        val GROQ_CHAT_MODEL = stringPreferencesKey("groq_chat_model")
         val GROQ_STT_MODEL = stringPreferencesKey("groq_stt_model")
         val MAX_UPLOAD_MB = intPreferencesKey("max_upload_mb")
         val REPLY_DELAY_MS = intPreferencesKey("reply_delay_ms")
@@ -58,6 +59,13 @@ class Settings(private val context: Context) {
     val allowlist: Flow<String> = context.dataStore.data.map { it[Keys.ALLOWLIST] ?: "" }
 
     val groqApiKey: Flow<String> = context.dataStore.data.map { it[Keys.GROQ_KEY] ?: "" }
+    /**
+     * The chat model in use. Empty means "work it out": Groq retires models
+     * without notice, so the name is discovered and saved rather than shipped.
+     */
+    val groqChatModel: Flow<String> =
+        context.dataStore.data.map { it[Keys.GROQ_CHAT_MODEL] ?: "" }
+
     val groqSttModel: Flow<String> =
         context.dataStore.data.map { it[Keys.GROQ_STT_MODEL] ?: "whisper-large-v3-turbo" }
 
@@ -107,6 +115,7 @@ class Settings(private val context: Context) {
     suspend fun setGroqSttModel(value: String) = put(Keys.GROQ_STT_MODEL, value)
     suspend fun setMaxUploadMb(value: Int) = put(Keys.MAX_UPLOAD_MB, value)
     suspend fun setReplyDelayMs(value: Int) = put(Keys.REPLY_DELAY_MS, value)
+    suspend fun setGroqChatModel(value: String) = put(Keys.GROQ_CHAT_MODEL, value.trim())
     suspend fun setMarkRead(value: Boolean) = put(Keys.MARK_READ, value)
     suspend fun setShowTyping(value: Boolean) = put(Keys.SHOW_TYPING, value)
     suspend fun setAppearOnline(value: Boolean) = put(Keys.APPEAR_ONLINE, value)

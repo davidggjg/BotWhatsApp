@@ -55,7 +55,13 @@ class StatusSaverModule : BotModule {
         ModuleSetting.Toggle(
             key = NOTIFY,
             label = "לשלוח לי הודעה על כל שמירה",
-            help = "הודעה בהודעות השמורות עם מי פרסם ומה נשמר.",
+            help = "שורה בהודעות השמורות עם מי פרסם ומה נשמר.",
+            default = false,
+        ),
+        ModuleSetting.Toggle(
+            key = SEND_TO_ME,
+            label = "לשלוח לי את הסטטוס עצמו",
+            help = "הקובץ נשלח להודעות השמורות שלך, לא רק נשמר בגלריה.",
             default = false,
         ),
     )
@@ -94,12 +100,20 @@ class StatusSaverModule : BotModule {
                 context.warn("status from ${message.senderUser}: could not be saved to the gallery")
                 return false
             }
-            context.info("saved a $kind status from ${message.pushName.ifBlank { message.senderUser }}")
-            if (context.store.flag(NOTIFY, false).first()) {
-                val who = message.pushName.ifBlank { message.senderUser }
+            val who = message.pushName.ifBlank { message.senderUser }
+            context.info("saved a $kind status from $who")
+            val self = BotBridge.selfChatJid()
+            if (context.store.flag(SEND_TO_ME, false).first() && self.isNotBlank()) {
+                BotBridge.sendFile(
+                    chat = self,
+                    file = temp,
+                    kind = kind,
+                    caption = "סטטוס של $who",
+                    mimeType = info.mimeType,
+                ).onFailure { context.warn("could not send the status on: ${it.message}") }
+            } else if (context.store.flag(NOTIFY, false).first() && self.isNotBlank()) {
                 val what = if (kind == "image") "תמונה" else "סרטון"
-                val self = BotBridge.selfChatJid()
-                if (self.isNotBlank()) context.send(self, "💾 נשמר $what מהסטטוס של $who")
+                context.send(self, "💾 נשמר $what מהסטטוס של $who")
             }
         } finally {
             temp.delete()
@@ -173,6 +187,7 @@ class StatusSaverModule : BotModule {
         const val PHOTOS = "photos"
         const val VIDEOS = "videos"
         const val NOTIFY = "notify"
+        const val SEND_TO_ME = "send_to_me"
         const val ALBUM = "BotWhatsApp Statuses"
     }
 }

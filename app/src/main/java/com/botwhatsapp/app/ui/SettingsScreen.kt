@@ -39,6 +39,7 @@ import com.botwhatsapp.app.data.CookieJar
 import com.botwhatsapp.app.engine.BlueTtsClient
 import com.botwhatsapp.app.engine.BlueTtsVoice
 import com.botwhatsapp.app.engine.Downloader
+import com.botwhatsapp.app.engine.GroqChat
 import com.botwhatsapp.app.engine.ReminderScheduler
 import com.botwhatsapp.app.engine.TimeParser
 import com.botwhatsapp.app.engine.YtDlpUpgrade
@@ -90,7 +91,7 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
             )
         }
 
-        Section("תמלול (Groq)") {
+        Section("Groq (תמלול ו-AI)") {
             TextRow(
                 label = "מפתח API של Groq",
                 flow = settings.groqApiKey,
@@ -100,6 +101,7 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
             TextRow(label = "מודל תמלול", flow = settings.groqSttModel, scope = scope) {
                 settings.setGroqSttModel(it)
             }
+            GroqModelRow(scope)
             Text(
                 "המפתח נשמר רק במכשיר הזה ולא נכלל בקובץ ההתקנה.",
                 style = MaterialTheme.typography.bodySmall,
@@ -500,5 +502,55 @@ private fun BackupRow() {
             "ותגובה עליו עם \"שחזור\" מחזירה אותו.",
         style = MaterialTheme.typography.bodySmall,
     )
+    if (note.isNotEmpty()) Text(note, style = MaterialTheme.typography.bodySmall)
+}
+
+/**
+ * The chat model, and a way to ask Groq what is actually available.
+ *
+ * Groq retires models without notice - a model that answered yesterday returns
+ * "decommissioned" today - so the app discovers the name instead of shipping
+ * one, and this row is where that can be redone by hand.
+ */
+@Composable
+private fun GroqModelRow(scope: CoroutineScope) {
+    val settings = BotApp.settings
+    val model by settings.groqChatModel.collectAsState(initial = "")
+    var note by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+
+    Text(
+        if (model.isBlank()) "מודל AI: ייבחר אוטומטית בשימוש הראשון" else "מודל AI: $model",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(
+            enabled = !busy,
+            onClick = {
+                busy = true
+                note = "בודק מול Groq…"
+                scope.launch {
+                    note = runCatching {
+                        val found = GroqChat.discover()
+                        settings.setGroqChatModel(found)
+                        "נבחר: $found"
+                    }.getOrElse { "הבדיקה נכשלה: ${it.message}" }
+                    busy = false
+                }
+            },
+        ) { Text("בחר מודל אוטומטית") }
+        Button(
+            enabled = !busy,
+            onClick = {
+                busy = true
+                note = "טוען רשימה…"
+                scope.launch {
+                    note = runCatching { GroqChat.listChatModels().joinToString(", ") }
+                        .getOrElse { "הרשימה נכשלה: ${it.message}" }
+                    busy = false
+                }
+            },
+        ) { Text("הצג מודלים זמינים") }
+    }
     if (note.isNotEmpty()) Text(note, style = MaterialTheme.typography.bodySmall)
 }

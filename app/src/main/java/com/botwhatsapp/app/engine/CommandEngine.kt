@@ -40,7 +40,8 @@ class CommandEngine(private val context: Context) {
         if (msg.body.isNotBlank() || msg.hasMedia || msg.quotedId.isNotEmpty()) {
             LogStore.info(
                 "msg ← chat=${msg.chat} fromMe=${msg.fromMe} group=${msg.isGroup} " +
-                    "self=${msg.isSelfChat} reply=${msg.quotedId.isNotEmpty()} " +
+                    "self=${msg.isSelfChat} status=${msg.isStatus} " +
+                    "reply=${msg.quotedId.isNotEmpty()} " +
                     "media=${msg.mediaType.ifEmpty { "-" }} text=\"${msg.body.take(40)}\"",
             )
         }
@@ -49,6 +50,7 @@ class CommandEngine(private val context: Context) {
             LogStore.warn("bot is switched off in Settings")
             return false
         }
+        if (msg.isStatus) return false
         if (msg.body.isBlank() && msg.quotedId.isEmpty()) return false
 
         val all = store.commands.value
@@ -238,7 +240,7 @@ class CommandEngine(private val context: Context) {
                         GroqChat.Turn("system", instructions),
                         GroqChat.Turn("user", question),
                     ),
-                    model = cmd.options.trim().ifBlank { GroqChat.DEFAULT_MODEL },
+                    model = cmd.options.trim(),
                 )
                 clearReaction(msg)
                 reply(msg, answer)

@@ -51,8 +51,8 @@ class AiChatModule : BotModule {
         ModuleSetting.Text(
             key = MODEL,
             label = "מודל",
-            help = "שמות מודלים ב-Groq מתחלפים. ברירת מחדל: ${GroqChat.DEFAULT_MODEL}",
-            default = GroqChat.DEFAULT_MODEL,
+            help = "ריק = הבוט בוחר לבד את הטוב ביותר שזמין בחשבון שלך.",
+            default = "",
         ),
         ModuleSetting.Number(
             key = HISTORY,
@@ -110,9 +110,7 @@ class AiChatModule : BotModule {
             return false
         }
 
-        val model = context.store.text(MODEL, GroqChat.DEFAULT_MODEL).first()
-            .trim()
-            .ifBlank { GroqChat.DEFAULT_MODEL }
+        val model = context.store.text(MODEL, "").first().trim()
         val keep = context.store.number(HISTORY, 8).first().coerceIn(2, 20)
         val history = loadHistory(context, message.chat)
 

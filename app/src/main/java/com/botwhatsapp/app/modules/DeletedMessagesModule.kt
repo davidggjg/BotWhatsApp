@@ -44,7 +44,7 @@ class DeletedMessagesModule : BotModule {
             key = KEY_DIRECT_ONLY,
             label = "רק שיחות פרטיות",
             help = "דלוק: לא שומר ולא מדווח על קבוצות.",
-            default = false,
+            default = true,
         ),
         ModuleSetting.Action(
             key = "clear",
@@ -66,7 +66,7 @@ class DeletedMessagesModule : BotModule {
     }
 
     override suspend fun onMessage(message: IncomingMessage, context: ModuleContext): Boolean {
-        if (context.store.flag(KEY_DIRECT_ONLY, false).first() && message.isGroup) return false
+        if (context.store.flag(KEY_DIRECT_ONLY, true).first() && message.isGroup) return false
 
         if (message.isRevoke) {
             report(message, context)

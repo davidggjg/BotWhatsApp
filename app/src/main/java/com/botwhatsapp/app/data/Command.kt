@@ -40,6 +40,12 @@ enum class ActionType {
      */
     IMPORT_COOKIES,
 
+    /**
+     * Summarise the conversation: the replied-to message, or the last N
+     * messages of this chat when a number is given.
+     */
+    SUMMARIZE,
+
     /** Ask a language model and reply with the answer. */
     ASK_AI,
 

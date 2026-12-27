@@ -41,6 +41,11 @@ class BotApp : Application() {
     private fun seedStarterCommands() {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             if (settings.starterCommandsVersion.first() >= StarterCommands.VERSION) return@launch
+            // Commands that grew new behaviour are updated in place, but only
+            // while they still look exactly as they were shipped.
+            commands.commands.value.forEach { command ->
+                StarterCommands.replacements(command)?.let { commands.upsert(it) }
+            }
             val existing = commands.commands.value.map { it.trigger.trim() }.toSet()
             StarterCommands.all()
                 .filter { it.trigger.trim() !in existing }

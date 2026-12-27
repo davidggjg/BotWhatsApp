@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.first
 class ModuleRegistry(private val android: Context) {
 
     val modules: List<BotModule> = listOf(
+        HistoryModule(),
         CommandsModule(android),
         CallBlockerModule(),
         StatusSaverModule(),

@@ -241,6 +241,8 @@ class CommandEngine(private val context: Context) {
                 reply(msg, answer)
             }
 
+            ActionType.SUMMARIZE -> summarize(cmd, msg)
+
             ActionType.SAVE_MEDIA -> saveMedia(msg)
 
             ActionType.STICKER -> sticker(msg)
@@ -295,6 +297,100 @@ class CommandEngine(private val context: Context) {
                 }
             }
         }
+    }
+
+    /**
+     * Summarises a conversation.
+     *
+     * With a number — "סכם 100" — it reads the last hundred messages of this
+     * chat out of the local record and asks for a summary of them. Without
+     * one it falls back to the message being replied to, which is what the
+     * command did before there was any record to read.
+     *
+     * Only the stretch being summarised is sent anywhere, and only because
+     * the user asked for it in that moment.
+     */
+    private suspend fun summarize(cmd: Command, msg: IncomingMessage) {
+        val argument = cmd.argumentOf(msg.body).trim()
+        val asked = Regex("\\d+").find(argument)?.value?.toIntOrNull()
+        val instructions = cmd.payload.ifBlank { SUMMARY_PROMPT }
+
+        if (asked == null) {
+            val single = msg.quotedText.ifBlank { argument }
+            if (single.isBlank()) {
+                throw IllegalStateException(
+                    "תגיב על הודעה עם \"${cmd.trigger}\", או כתוב \"${cmd.trigger} 100\" " +
+                        "כדי לסכם את 100 ההודעות האחרונות בשיחה",
+                )
+            }
+            acknowledge(msg, "🤔 מסכם…", "🤔")
+            val answer = GroqChat.complete(
+                listOf(GroqChat.Turn("system", instructions), GroqChat.Turn("user", single)),
+            )
+            clearReaction(msg)
+            reply(msg, answer)
+            return
+        }
+
+        val wanted = asked.coerceIn(5, 300)
+        val history = BotApp.archive.recent(msg.chat, wanted + 1).filter { it.id != msg.id }
+        if (history.isEmpty()) {
+            throw IllegalStateException(
+                "אין לי עדיין היסטוריה מהשיחה הזו. ההקלטה מתחילה מרגע שהמודול " +
+                    "\"היסטוריית שיחות\" דלוק, אז הודעות מלפני כן לא נשמרו.",
+            )
+        }
+
+        acknowledge(msg, "🧾 מסכם ${history.size} הודעות…", "🧾")
+        val transcript = buildTranscript(history)
+        val answer = GroqChat.complete(
+            listOf(
+                GroqChat.Turn("system", instructions),
+                GroqChat.Turn("user", transcript),
+            ),
+            maxTokens = 900,
+        )
+        clearReaction(msg)
+        reply(msg, "🧾 *סיכום ${history.size} ההודעות האחרונות*\n\n$answer")
+    }
+
+    /**
+     * Lays the messages out as a conversation a model can follow.
+     *
+     * Trimmed from the front if it runs long: the end of a conversation is
+     * what a summary is mostly about, and an over-long prompt is refused
+     * outright rather than shortened for us.
+     */
+    private fun buildTranscript(history: List<com.botwhatsapp.app.data.MessageArchive.Entry>): String {
+        val lines = history.map { entry ->
+            val who = when {
+                entry.fromMe -> "אני"
+                entry.pushName.isNotBlank() -> entry.pushName
+                else -> entry.senderUser
+            }
+            val what = when {
+                entry.body.isNotBlank() -> entry.body
+                entry.mediaType.isNotBlank() -> "[${mediaWord(entry.mediaType)}]"
+                else -> ""
+            }
+            "$who: $what"
+        }.filter { it.isNotBlank() }
+
+        var text = lines.joinToString("\n")
+        while (text.length > MAX_TRANSCRIPT_CHARS) {
+            text = text.substringAfter('\n', "")
+            if (text.isEmpty()) break
+        }
+        return text
+    }
+
+    private fun mediaWord(mediaType: String) = when (mediaType) {
+        "image" -> "תמונה"
+        "video" -> "סרטון"
+        "audio" -> "הודעה קולית"
+        "sticker" -> "סטיקר"
+        "document" -> "קובץ"
+        else -> mediaType
     }
 
     /**
@@ -727,6 +823,14 @@ class CommandEngine(private val context: Context) {
         const val MAX_COOKIES_BYTES = 512L * 1024
 
         const val MAX_BACKUP_BYTES = 4L * 1024 * 1024
+
+        /** A summary long enough to replace reading it, short enough to read. */
+        const val MAX_TRANSCRIPT_CHARS = 12_000
+
+        const val SUMMARY_PROMPT =
+            "לפניך קטע משיחת וואטסאפ. סכם בעברית מה נאמר: הנושאים העיקריים, " +
+                "החלטות או סיכומים, ומה מצפים ממני לעשות. כתוב בנקודות, קצר. " +
+                "אל תוסיף מידע שלא מופיע בשיחה."
 
         const val ASK_AI_PROMPT =
             "ענה בעברית, קצר וברור. אם אתה לא יודע — תגיד שאתה לא יודע, אל תמציא."

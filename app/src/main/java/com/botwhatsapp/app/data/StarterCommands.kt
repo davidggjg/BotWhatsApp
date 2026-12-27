@@ -11,7 +11,29 @@ object StarterCommands {
      * Bumped when commands are added. Existing installs then receive only the
      * ones they do not already have, matched by trigger.
      */
-    const val VERSION = 9
+    const val VERSION = 10
+
+    /**
+     * Starter commands whose behaviour changed, matched on what they used to
+     * be. A command the user has since edited no longer matches, so their own
+     * work is never overwritten — the price is that such a command keeps the
+     * old behaviour until they change it themselves.
+     */
+    fun replacements(existing: Command): Command? {
+        if (existing.trigger.trim() == "סכם" &&
+            existing.action == ActionType.ASK_AI &&
+            existing.requireReply &&
+            existing.payload.startsWith("סכם בעברית את ההודעה הבאה")
+        ) {
+            return existing.copy(
+                matchType = MatchType.PREFIX,
+                requireReply = false,
+                action = ActionType.SUMMARIZE,
+                payload = "",
+            )
+        }
+        return null
+    }
 
     fun all(): List<Command> = listOf(
         Command(
@@ -53,11 +75,9 @@ object StarterCommands {
         Command(
             name = "סכם",
             trigger = "סכם",
-            matchType = MatchType.EXACT,
+            matchType = MatchType.PREFIX,
             scope = Scope.ALL_CHATS,
-            requireReply = true,
-            action = ActionType.ASK_AI,
-            payload = "סכם בעברית את ההודעה הבאה בכמה שורות, בלי להוסיף מידע שלא כתוב בה.",
+            action = ActionType.SUMMARIZE,
         ),
         Command(
             name = "עוגיות",

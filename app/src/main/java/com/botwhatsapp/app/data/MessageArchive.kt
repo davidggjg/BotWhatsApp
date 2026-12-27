@@ -8,13 +8,14 @@ import com.botwhatsapp.app.core.IncomingMessage
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * A short-lived record of messages received, so that one which is later
- * deleted can still be shown.
+ * A short-lived record of a conversation: enough to show a message that was
+ * later deleted, and enough to summarise what was said.
  *
- * This is the only part of the bot that keeps other people's words on disk, so
- * it holds as little as it can: no message is stored unless the deleted
- * messages module is switched on, rows older than the configured age are
- * removed, and media is left where it already is rather than copied here.
+ * This is the part of the bot that keeps other people's words on disk, so it
+ * holds as little as it can. Only the modules that need it write here, rows
+ * older than the configured age are removed on a schedule, media is left where
+ * it already is rather than copied, and the Modules tab has a button that
+ * erases the lot.
  */
 class MessageArchive(context: Context) {
 
@@ -30,7 +31,7 @@ class MessageArchive(context: Context) {
         val timestamp: Long,
     )
 
-    private val helper = object : SQLiteOpenHelper(context, "archive.db", null, 1) {
+    private val helper = object : SQLiteOpenHelper(context, "archive.db", null, 2) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL(
                 """
@@ -43,6 +44,7 @@ class MessageArchive(context: Context) {
                     is_group INTEGER NOT NULL DEFAULT 0,
                     body TEXT NOT NULL DEFAULT '',
                     media_type TEXT NOT NULL DEFAULT '',
+                    from_me INTEGER NOT NULL DEFAULT 0,
                     ts INTEGER NOT NULL
                 )
                 """.trimIndent(),
@@ -50,7 +52,13 @@ class MessageArchive(context: Context) {
             db.execSQL("CREATE INDEX idx_messages_ts ON messages(ts)")
         }
 
-        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+            // Summaries need to know who said what, which the first version
+            // did not record.
+            if (oldVersion < 2) {
+                db.execSQL("ALTER TABLE messages ADD COLUMN from_me INTEGER NOT NULL DEFAULT 0")
+            }
+        }
     }
 
     private val writes = AtomicInteger(0)
@@ -68,6 +76,7 @@ class MessageArchive(context: Context) {
                 put("is_group", if (message.isGroup) 1 else 0)
                 put("body", message.body)
                 put("media_type", message.mediaType)
+                put("from_me", if (message.fromMe) 1 else 0)
                 put("ts", message.timestamp * 1000)
             },
             SQLiteDatabase.CONFLICT_REPLACE,
@@ -81,18 +90,43 @@ class MessageArchive(context: Context) {
             "messages", null, "msg_id = ?", arrayOf(id), null, null, null, "1",
         ).use { c ->
             if (!c.moveToFirst()) return null
-            Entry(
-                id = c.getString(c.getColumnIndexOrThrow("msg_id")),
-                chat = c.getString(c.getColumnIndexOrThrow("chat")),
-                chatUser = c.getString(c.getColumnIndexOrThrow("chat_user")) ?: "",
-                senderUser = c.getString(c.getColumnIndexOrThrow("sender_user")) ?: "",
-                pushName = c.getString(c.getColumnIndexOrThrow("push_name")) ?: "",
-                isGroup = c.getInt(c.getColumnIndexOrThrow("is_group")) == 1,
-                body = c.getString(c.getColumnIndexOrThrow("body")) ?: "",
-                mediaType = c.getString(c.getColumnIndexOrThrow("media_type")) ?: "",
-                timestamp = c.getLong(c.getColumnIndexOrThrow("ts")),
-            )
+            c.toEntry()
         }
+
+    private fun android.database.Cursor.toEntry() = Entry(
+        id = getString(getColumnIndexOrThrow("msg_id")),
+        chat = getString(getColumnIndexOrThrow("chat")),
+        chatUser = getString(getColumnIndexOrThrow("chat_user")) ?: "",
+        senderUser = getString(getColumnIndexOrThrow("sender_user")) ?: "",
+        pushName = getString(getColumnIndexOrThrow("push_name")) ?: "",
+        isGroup = getInt(getColumnIndexOrThrow("is_group")) == 1,
+        body = getString(getColumnIndexOrThrow("body")) ?: "",
+        mediaType = getString(getColumnIndexOrThrow("media_type")) ?: "",
+        timestamp = getLong(getColumnIndexOrThrow("ts")),
+        fromMe = getInt(getColumnIndexOrThrow("from_me")) == 1,
+    )
+
+    /**
+     * The most recent messages of one chat, oldest first — the order a
+     * conversation is read in, and the order a model needs them.
+     */
+    fun recent(chat: String, limit: Int): List<Entry> {
+        val rows = helper.readableDatabase.query(
+            "messages",
+            null,
+            "chat = ?",
+            arrayOf(chat),
+            null,
+            null,
+            "ts DESC",
+            limit.coerceIn(1, 500).toString(),
+        )
+        val out = mutableListOf<Entry>()
+        rows.use {
+            while (it.moveToNext()) out += it.toEntry()
+        }
+        return out.asReversed()
+    }
 
     fun prune(keepDays: Int) {
         val cutoff = System.currentTimeMillis() - keepDays.coerceAtLeast(1) * 86_400_000L

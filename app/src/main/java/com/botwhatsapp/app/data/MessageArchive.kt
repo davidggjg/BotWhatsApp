@@ -29,6 +29,7 @@ class MessageArchive(context: Context) {
         val body: String,
         val mediaType: String,
         val timestamp: Long,
+        val fromMe: Boolean = false,
     )
 
     private val helper = object : SQLiteOpenHelper(context, "archive.db", null, 2) {

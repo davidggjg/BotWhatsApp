@@ -241,6 +241,8 @@ class CommandEngine(private val context: Context) {
                 reply(msg, answer)
             }
 
+            ActionType.SAVE_MEDIA -> saveMedia(msg)
+
             ActionType.STICKER -> sticker(msg)
 
             ActionType.BACKUP -> backup(cmd, msg)
@@ -292,6 +294,64 @@ class CommandEngine(private val context: Context) {
                     result.directory.deleteRecursively()
                 }
             }
+        }
+    }
+
+    /**
+     * Saves the media of the message this one replies to.
+     *
+     * This is how a status is kept. Replying to someone's status puts a
+     * message in the private chat with them that quotes the status - media
+     * keys and all - and the bridge keeps a copy of every quoted message, so
+     * the file is still reachable after WhatsApp has dropped it at 24 hours.
+     *
+     * Nothing is shown to the other person: in their chat this is a command
+     * like any other, and with quiet mode on it leaves no trace there at all.
+     */
+    private suspend fun saveMedia(msg: IncomingMessage) {
+        val targetId = when {
+            msg.hasMedia -> msg.id
+            msg.quotedId.isNotEmpty() && msg.quotedMediaType.isNotBlank() -> msg.quotedId
+            msg.quotedId.isNotEmpty() ->
+                throw IllegalStateException("ההודעה שהגבת עליה היא טקסט — אין מה לשמור")
+            else -> throw IllegalStateException("תגיב עם הפקודה על תמונה, סרטון או סטטוס")
+        }
+        val info = BotBridge.mediaInfo(targetId).getOrElse {
+            throw IllegalStateException(
+                "לא הצלחתי להגיע למדיה הזו — אם זה סטטוס ישן, ייתכן שוואטסאפ כבר מחק אותו",
+            )
+        }
+
+        acknowledge(msg, "⏳ שומר…", "⏳")
+        val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US)
+            .format(java.util.Date())
+        val who = msg.quotedSender.substringBefore('@').ifBlank { msg.chatUser }
+        val name = "wa_${who}_$stamp." + MediaGallery.extensionFor(info.mimeType, info.mediaType)
+        val file = File(BotBridge.workDir, name)
+        try {
+            BotBridge.downloadMedia(targetId, file).getOrThrow()
+
+            val gallery = if (info.mediaType == "image" || info.mediaType == "video") {
+                MediaGallery.save(context, file, name, info.mimeType, info.mediaType)
+            } else {
+                // Audio and documents have no place in a gallery; they go to
+                // the saved messages only.
+                null
+            }
+            deliverFile(
+                msg,
+                file,
+                kind = info.mediaType.ifBlank { "auto" },
+                caption = if (gallery != null) "נשמר גם לגלריה" else "",
+                mimeType = info.mimeType,
+                seconds = info.seconds,
+            )
+            clearReaction(msg)
+            if (gallery == null && info.mediaType in setOf("image", "video")) {
+                LogStore.warn("could not write to the gallery; sent to the saved messages only")
+            }
+        } finally {
+            file.delete()
         }
     }
 

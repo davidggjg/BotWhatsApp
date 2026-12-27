@@ -43,6 +43,12 @@ enum class ActionType {
     /** Ask a language model and reply with the answer. */
     ASK_AI,
 
+    /**
+     * Save the media of the replied-to message to the phone's gallery. Works
+     * on a status, which is how a status outlives its 24 hours.
+     */
+    SAVE_MEDIA,
+
     /** Turn the image in this (or the replied-to) message into a sticker. */
     STICKER,
 

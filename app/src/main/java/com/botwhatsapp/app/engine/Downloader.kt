@@ -351,6 +351,12 @@ class Downloader(private val context: Context) {
     }
 
     /**
+     * Starts the engine without downloading anything. A search runs yt-dlp as a
+     * Python library, which needs the interpreter already up.
+     */
+    suspend fun prepare() = withContext(Dispatchers.IO) { prepareEngine() }
+
+    /**
      * Gets a working yt-dlp in place: fetch a newer one if the copy on disk is
      * stale, start Python, then put the downloaded copy ahead of the bundled
      * one on the import path — which only takes effect before anything imports

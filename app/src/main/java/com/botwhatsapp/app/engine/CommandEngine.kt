@@ -255,22 +255,38 @@ class CommandEngine(private val context: Context) {
             ActionType.SCHEDULE -> schedule(cmd, msg)
 
             ActionType.DOWNLOAD -> {
-                val url = msg.urls.firstOrNull()
-                    ?: throw IllegalStateException("לא מצאתי קישור בהודעה הזו או בהודעה שהגבת עליה")
                 val mode = if (cmd.options.contains("audio", ignoreCase = true)) {
                     Downloader.Mode.AUDIO
                 } else {
                     Downloader.Mode.VIDEO
                 }
+                // A link if there is one; otherwise whatever was typed after
+                // the command is treated as something to go and find.
+                var caption = ""
+                val downloader = Downloader(context)
+                val url = msg.urls.firstOrNull() ?: run {
+                    val query = cmd.argumentOf(msg.body).ifBlank { msg.quotedText }
+                    if (query.isBlank()) {
+                        throw IllegalStateException(
+                            "לא מצאתי קישור. אפשר גם לכתוב שם של שיר או סרטון אחרי הפקודה",
+                        )
+                    }
+                    acknowledge(msg, "🔎 מחפש…", "🔎")
+                    downloader.prepare()
+                    val match = YtDlpSearch.resolve(query)
+                        ?: throw IllegalStateException("לא מצאתי כלום בשם \"$query\"")
+                    caption = match.title
+                    match.url
+                }
                 acknowledge(msg, "⏳ מוריד…", "⏳")
-                val result = Downloader(context).download(url, mode, settings.maxUploadMb.first())
+                val result = downloader.download(url, mode, settings.maxUploadMb.first())
                 try {
                     sendTyping(msg, "composing")
                     BotBridge.sendFile(
                         chat = msg.chat,
                         file = result.file,
                         kind = if (mode == Downloader.Mode.AUDIO) "audio" else "auto",
-                        caption = result.title,
+                        caption = caption.ifBlank { result.title },
                         seconds = result.seconds,
                         replyToId = msg.id,
                         replyToSender = msg.sender,

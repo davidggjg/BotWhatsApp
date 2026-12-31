@@ -215,11 +215,16 @@ def generate(
     out_dir.mkdir(parents=True, exist_ok=True)
 
     job.progress = "שולח לסטודיו"
-    # Generous, because this is the request that waits for a card to load a
-    # model. A minute is not enough for a cold start, and the queue runs one
-    # job at a time anyway, so a studio that really has hung holds up nothing
-    # but itself.
-    with httpx.Client(timeout=180.0) as client:
+    # Twenty minutes, because this is the request that waits for a card to
+    # load a model. Measured on the real thing: a cold start took four and a
+    # half minutes from the request to "quality mode ready", and that was one
+    # model on one machine - another could be slower.
+    #
+    # Every ceiling guessed below the real figure so far has read, from the
+    # outside, as a studio that was broken. The queue runs one job at a time,
+    # so a studio that really has hung holds up nothing but itself, and the
+    # phone is told what stage it is at throughout.
+    with httpx.Client(timeout=1200.0) as client:
         started = client.post(
             f"{url}/api/generate",
             # The studio reads these as form fields, not JSON.
@@ -243,7 +248,7 @@ def generate(
 
         job.progress = "מוריד את התמונה"
         first = names[0]
-        picture = client.get(f"{url}/api/image/{first}", timeout=120.0)
+        picture = client.get(f"{url}/api/image/{first}", timeout=300.0)
         if picture.status_code >= 400:
             raise RuntimeError(_explain(picture))
         target = out_dir / Path(first).name

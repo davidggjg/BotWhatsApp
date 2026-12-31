@@ -11,6 +11,7 @@ import com.botwhatsapp.app.data.ModuleStore
 import com.botwhatsapp.app.data.ReminderStore
 import com.botwhatsapp.app.data.Settings
 import com.botwhatsapp.app.data.StarterCommands
+import com.botwhatsapp.app.core.LogStore
 import com.botwhatsapp.app.engine.ReminderScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,7 +45,12 @@ class BotApp : Application() {
             // Commands that grew new behaviour are updated in place, but only
             // while they still look exactly as they were shipped.
             commands.commands.value.forEach { command ->
-                StarterCommands.replacements(command)?.let { commands.upsert(it) }
+                StarterCommands.replacements(command)?.let {
+                    commands.upsert(it)
+                    // Said out loud: an upgrade that quietly does nothing is
+                    // indistinguishable from one that quietly worked.
+                    LogStore.info("upgraded the '${it.name}' command")
+                }
             }
             val existing = commands.commands.value.map { it.trigger.trim() }.toSet()
             StarterCommands.all()

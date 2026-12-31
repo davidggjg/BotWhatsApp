@@ -11,7 +11,7 @@ object StarterCommands {
      * Bumped when commands are added. Existing installs then receive only the
      * ones they do not already have, matched by trigger.
      */
-    const val VERSION = 13
+    const val VERSION = 14
 
     /**
      * Starter commands whose behaviour changed, matched on what they used to
@@ -20,16 +20,16 @@ object StarterCommands {
      * old behaviour until they change it themselves.
      */
     fun replacements(existing: Command): Command? {
-        // The payload is no longer part of the test. It was, and the upgrade
-        // then missed a command that was otherwise exactly as shipped, which
-        // left "סכם" matching the bare word while "סכם 30" matched nothing -
-        // and the log said only that nothing matched. The three fields that
-        // remain are enough to recognise the old behaviour, and a command
-        // the user has actually changed will differ in one of them.
-        if (existing.trigger.trim() == "סכם" &&
-            existing.action == ActionType.ASK_AI &&
-            existing.requireReply
-        ) {
+        // Identified by what it is, not by what it used to be.
+        //
+        // This rule was written three times. First it also tested the exact
+        // text of the old prompt, then that the command still required a
+        // reply; each time it missed the command on the phone, and each miss
+        // cost a round of guessing at a state I could not see. What actually
+        // matters is simple: summarising is now its own action, so any "סכם"
+        // still set to ask the AI is the old one, whatever else was changed
+        // about it.
+        if (existing.trigger.trim() == "סכם" && existing.action == ActionType.ASK_AI) {
             return existing.copy(
                 matchType = MatchType.PREFIX,
                 requireReply = false,

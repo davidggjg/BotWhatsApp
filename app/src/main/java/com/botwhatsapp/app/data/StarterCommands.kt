@@ -11,7 +11,7 @@ object StarterCommands {
      * Bumped when commands are added. Existing installs then receive only the
      * ones they do not already have, matched by trigger.
      */
-    const val VERSION = 12
+    const val VERSION = 13
 
     /**
      * Starter commands whose behaviour changed, matched on what they used to
@@ -20,10 +20,15 @@ object StarterCommands {
      * old behaviour until they change it themselves.
      */
     fun replacements(existing: Command): Command? {
+        // The payload is no longer part of the test. It was, and the upgrade
+        // then missed a command that was otherwise exactly as shipped, which
+        // left "סכם" matching the bare word while "סכם 30" matched nothing -
+        // and the log said only that nothing matched. The three fields that
+        // remain are enough to recognise the old behaviour, and a command
+        // the user has actually changed will differ in one of them.
         if (existing.trigger.trim() == "סכם" &&
             existing.action == ActionType.ASK_AI &&
-            existing.requireReply &&
-            existing.payload.startsWith("סכם בעברית את ההודעה הבאה")
+            existing.requireReply
         ) {
             return existing.copy(
                 matchType = MatchType.PREFIX,
@@ -31,6 +36,14 @@ object StarterCommands {
                 action = ActionType.SUMMARIZE,
                 payload = "",
             )
+        }
+        // A "סכם" that was already turned into a conversation summary but
+        // still matches the bare word: the same fault, one step further on.
+        if (existing.trigger.trim() == "סכם" &&
+            existing.action == ActionType.SUMMARIZE &&
+            (existing.matchType == MatchType.EXACT || existing.requireReply)
+        ) {
+            return existing.copy(matchType = MatchType.PREFIX, requireReply = false)
         }
         return null
     }

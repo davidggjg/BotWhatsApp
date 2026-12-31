@@ -66,6 +66,7 @@ class CommandEngine(private val context: Context) {
                     "no command matched (${enabled.size} enabled of ${all.size})" +
                         if (enabled.isEmpty()) " — add one in the Commands tab" else "",
                 )
+                nearMiss(enabled, msg)?.let { LogStore.info(it) }
             }
             return false
         }
@@ -130,6 +131,32 @@ class CommandEngine(private val context: Context) {
             return false
         }
         return true
+    }
+
+    /**
+     * Why a message that looks like a command was not one.
+     *
+     * Every rejection after the trigger matches already says so. A trigger
+     * that does not match says nothing at all, and "no command matched" sent
+     * someone hunting through settings for a command that was sitting right
+     * there, set to match the word exactly while the message had a number
+     * after it.
+     */
+    private fun nearMiss(enabled: List<Command>, msg: IncomingMessage): String? {
+        val body = msg.body.trim()
+        if (body.isEmpty()) return null
+        val close = enabled.firstOrNull {
+            val trigger = it.trigger.trim()
+            trigger.isNotEmpty() &&
+                body.startsWith(trigger, ignoreCase = true) &&
+                !body.equals(trigger, ignoreCase = true)
+        } ?: return null
+        return when (close.matchType) {
+            MatchType.EXACT ->
+                "'${close.name}' is set to match the word on its own, and this " +
+                    "message has more after it. Change it to \"starts with\" in Commands."
+            else -> "'${close.name}' starts this message but did not match"
+        }
     }
 
     private fun triggerMatches(cmd: Command, msg: IncomingMessage): Boolean {

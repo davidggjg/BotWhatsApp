@@ -2,7 +2,7 @@
 # מתקין את שרת BotWhatsApp. מריצים פעם אחת.
 #
 # מה זה עושה, בדיוק:
-#   1. מתקין ffmpeg ו-python3-venv דרך apt (צריך sudo)
+#   1. מתקין ffmpeg ו-python3-venv דרך apt (צריך הרשאות מנהל)
 #   2. יוצר סביבת פייתון מבודדת בתוך התיקייה הזו — לא נוגע בפייתון של המערכת
 #   3. מתקין yt-dlp ואת ספריות השרת בתוכה
 #   4. יוצר שירות systemd שעולה לבד עם המחשב
@@ -18,10 +18,21 @@ cd "$HERE"
 
 say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 
+# ברוב ההתקנות מריצים את זה כמשתמש רגיל וצריך sudo. ב-WSL נפוץ לעבוד
+# כ-root, ושם sudo לפעמים בכלל לא מותקן — אז פשוט לא משתמשים בו.
+if [ "$(id -u)" -eq 0 ]; then
+  SUDO=""
+elif command -v sudo >/dev/null; then
+  SUDO="sudo"
+else
+  echo "צריך הרשאות מנהל להתקנת חבילות, ואין sudo. תריץ כ-root."
+  exit 1
+fi
+
 say "1/5 — חבילות מערכת"
 if command -v apt-get >/dev/null; then
-  sudo apt-get update -qq
-  sudo apt-get install -y -qq ffmpeg python3-venv python3-pip
+  $SUDO apt-get update -qq
+  $SUDO apt-get install -y -qq ffmpeg python3-venv python3-pip
 else
   echo "אין apt — תתקין ffmpeg ו-python3-venv ידנית ותריץ שוב."
   exit 1
@@ -49,7 +60,7 @@ print('פורט:', c.port)
 say "5/5 — שירות"
 UNIT=/etc/systemd/system/botwhatsapp-server.service
 if [ -d /run/systemd/system ]; then
-  sudo tee "$UNIT" >/dev/null <<UNITFILE
+  $SUDO tee "$UNIT" >/dev/null <<UNITFILE
 [Unit]
 Description=BotWhatsApp server
 After=network-online.target
@@ -69,11 +80,11 @@ PrivateTmp=true
 [Install]
 WantedBy=multi-user.target
 UNITFILE
-  sudo systemctl daemon-reload
-  sudo systemctl enable --now botwhatsapp-server
+  $SUDO systemctl daemon-reload
+  $SUDO systemctl enable --now botwhatsapp-server
   sleep 2
   systemctl is-active --quiet botwhatsapp-server && echo "השירות רץ." || {
-    echo "השירות לא עלה. לוג:"; sudo journalctl -u botwhatsapp-server -n 20 --no-pager; exit 1; }
+    echo "השירות לא עלה. לוג:"; $SUDO journalctl -u botwhatsapp-server -n 20 --no-pager; exit 1; }
 else
   echo "אין systemd. להרצה ידנית:"
   echo "  cd $HERE && ./.venv/bin/python -m uvicorn botserver.main:app --host 0.0.0.0 --port 8777"

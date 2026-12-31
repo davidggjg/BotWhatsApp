@@ -43,6 +43,15 @@ WIN_DEST='D:\LocalAIStudio\botwhatsapp-agent'
 WIN_PY='D:\LocalAIStudio\venv\Scripts\python.exe'
 CONFIG_PATH="$HERE/config.json"
 
+# איזו הפצה ואיזה משתמש, כדי שווינדוס ידע להיכנס לכאן בחזרה. בלי זה
+# wsl.exe נכנס כמשתמש ברירת המחדל, שאולי אינו זה שמריץ את השרת ואינו
+# רשאי לקרוא את קובץ הטוקן.
+WHOAMI=$(id -un)
+DISTRO="${WSL_DISTRO_NAME:-}"
+[ -n "$DISTRO" ] || DISTRO=$(win /c "wsl.exe -l -q" 2>/dev/null | tr -d '\r\000' | head -1)
+[ -n "$DISTRO" ] || { echo "לא זיהיתי את שם ההפצה של WSL"; exit 1; }
+echo "הפצה: $DISTRO · משתמש: $WHOAMI"
+
 say "2/4 — יוצר קובץ הפעלה"
 # הקובץ מוצא בכל הפעלה את כתובת הלינוקס ואת הטוקן, כי שתיהן משתנות:
 # הכתובת אחרי כל אתחול של WSL, והטוקן בכל החלפה. ככה אין מה לעדכן ידנית,
@@ -51,8 +60,8 @@ BAT="$DEST/run-agent.bat"
 {
   printf '@echo off\r\n'
   printf 'title BotWhatsApp agent\r\n'
-  printf 'for /f "tokens=1" %%%%i in (\x27wsl.exe hostname -I\x27) do set WSLIP=%%%%i\r\n'
-  printf 'for /f "delims=" %%%%t in (\x27wsl.exe -e %s\x27) do set TOKEN=%%%%t\r\n' "$HERE/print-token.sh"
+  printf 'for /f "tokens=1" %%%%i in (\x27wsl.exe -d %s -u %s hostname -I\x27) do set WSLIP=%%%%i\r\n' "$DISTRO" "$WHOAMI"
+  printf 'for /f "delims=" %%%%t in (\x27wsl.exe -d %s -u %s -e %s\x27) do set TOKEN=%%%%t\r\n' "$DISTRO" "$WHOAMI" "$HERE/print-token.sh"
   printf 'if "%%WSLIP%%"=="" echo [שגיאה] לא נמצאה כתובת של WSL & pause & exit /b 1\r\n'
   printf 'if "%%TOKEN%%"=="" echo [שגיאה] לא נמצא טוקן & pause & exit /b 1\r\n'
   printf '"%s" "%s\\windows-agent.py" %%WSLIP%% %%TOKEN%%\r\n' "$WIN_PY" "$WIN_DEST"

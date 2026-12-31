@@ -28,17 +28,39 @@ def windows_host() -> str:
     """The Windows side of this machine, as seen from inside WSL.
 
     WSL's default route points at it, and that address changes between
-    restarts, so it is read now rather than remembered.
+    restarts, so it is read per call rather than remembered.
+
+    Read straight from the kernel's routing table instead of by running "ip",
+    which is in /usr/sbin and so missing from some service environments. A
+    download already failed once for exactly that reason, and here the failure
+    would have been worse: a silent fall back to loopback, reported to the
+    user as "the studio is not running".
     """
     try:
-        out = subprocess.run(
-            ["ip", "route", "show", "default"], capture_output=True, text=True, timeout=5,
-        ).stdout
-        found = re.search(r"default via (\d+\.\d+\.\d+\.\d+)", out)
-        if found:
-            return found.group(1)
-    except Exception:  # noqa: BLE001 - a missing route is not worth a traceback
+        # Columns: Iface Destination Gateway ... Destination 00000000 is the
+        # default route, and the gateway is a little-endian hex address.
+        for line in Path("/proc/net/route").read_text().splitlines()[1:]:
+            parts = line.split()
+            if len(parts) > 2 and parts[1] == "00000000":
+                raw = int(parts[2], 16)
+                return ".".join(str((raw >> shift) & 0xFF) for shift in (0, 8, 16, 24))
+    except (OSError, ValueError):
         pass
+
+    # Only if the routing table could not be read at all.
+    for ip_binary in ("/usr/sbin/ip", "/sbin/ip", "/usr/bin/ip"):
+        if not Path(ip_binary).exists():
+            continue
+        try:
+            out = subprocess.run(
+                [ip_binary, "route", "show", "default"],
+                capture_output=True, text=True, timeout=5,
+            ).stdout
+            found = re.search(r"default via (\d+\.\d+\.\d+\.\d+)", out)
+            if found:
+                return found.group(1)
+        except (OSError, subprocess.SubprocessError):
+            continue
     return "127.0.0.1"
 
 

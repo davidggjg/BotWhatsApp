@@ -19,6 +19,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /**
@@ -194,9 +195,28 @@ object ServerClient {
             ?: throw ServerUnavailable("השרת לא החזיר מזהה עבודה")
 
         var seen = ""
+        var missed = 0
         repeat(MAX_POLLS) {
             delay(POLL_MS)
-            val state = json.parseToJsonElement(get("/job/$id")).jsonObject
+            // A lost request is not a lost job. The work carries on at the
+            // other end whatever happens to one question about it, so a
+            // failure here is worth waiting out rather than reporting: the
+            // phone sleeps, a connection is dropped, a route changes.
+            //
+            // This cost a finished picture once: nine questions were answered,
+            // the tenth was not, and the whole thing was called a failure
+            // while the server was still drawing.
+            val state = try {
+                json.parseToJsonElement(get("/job/$id")).jsonObject.also { missed = 0 }
+            } catch (unreachable: IOException) {
+                missed += 1
+                if (missed > MISSED_LIMIT) {
+                    throw ServerUnavailable(
+                        "הקשר עם השרת אבד באמצע. ${whyUnreachable()}",
+                    )
+                }
+                return@repeat
+            }
             val progress = state["progress"]?.jsonPrimitive?.content.orEmpty()
             if (progress.isNotBlank() && progress != seen) {
                 seen = progress
@@ -206,7 +226,16 @@ object ServerClient {
                 "done" -> {
                     val name = state["file"]?.jsonObject?.get("name")?.jsonPrimitive?.content
                         ?: "result"
-                    return fetch(id, File(into, name)).let { Result(it, name) }
+                    // Worth one more go for the same reason: the work is
+                    // finished and waiting, and giving up here would throw
+                    // away a result that exists.
+                    val file = try {
+                        fetch(id, File(into, name))
+                    } catch (unreachable: IOException) {
+                        delay(POLL_MS)
+                        fetch(id, File(into, name))
+                    }
+                    return Result(file, name)
                 }
                 // A failure on the server is a real failure with a real reason,
                 // not a reason to try again on the phone - the phone can do
@@ -269,6 +298,9 @@ object ServerClient {
     }
 
     private const val POLL_MS = 2_000L
+
+    /** How many questions in a row may go unanswered before we give up. */
+    private const val MISSED_LIMIT = 10
 
     /** Twenty minutes. A merge of a long video can genuinely take that. */
     private const val MAX_POLLS = 600

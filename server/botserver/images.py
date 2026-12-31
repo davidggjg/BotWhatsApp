@@ -70,14 +70,33 @@ def base_url(cfg: Config) -> str:
     return f"http://{windows_host()}:{cfg.image_port}"
 
 
-def status(cfg: Config) -> dict:
+#: The last answer about the studio, with when it was given.
+_status_cache: tuple[float, dict] = (0.0, {})
+
+#: How long that answer is reused. The studio is started by hand and does not
+#: come and go second by second.
+STATUS_CACHE_S = 10.0
+
+
+def status(cfg: Config, force: bool = False) -> dict:
     """Whether the studio is up and has its models loaded.
 
-    Short timeout: this is asked before every generation and the answer
-    "not running" has to come back quickly enough to be useful.
+    Cached briefly, because the health endpoint the phone polls calls this,
+    and a firewall that drops a packet rather than refusing it makes the ask
+    cost the full timeout. Without the cache every reachability check on the
+    phone would stall for seconds whenever the studio was off.
     """
+    now = time.time()
+    if not force and now - _status_cache[0] < STATUS_CACHE_S and _status_cache[1]:
+        return _status_cache[1]
+    answer = _ask(cfg)
+    globals()["_status_cache"] = (now, answer)
+    return answer
+
+
+def _ask(cfg: Config) -> dict:
     try:
-        with httpx.Client(timeout=4.0) as client:
+        with httpx.Client(timeout=3.0) as client:
             answer = client.get(f"{base_url(cfg)}/healthz")
             answer.raise_for_status()
             body = answer.json()
@@ -151,7 +170,7 @@ def generate(
     anywhere to be translated.
     """
     url = base_url(cfg)
-    health = status(cfg)
+    health = status(cfg, force=True)
     if not health["up"]:
         raise RuntimeError(
             "סטודיו התמונות לא פועל. תפעיל את START.bat במחשב ונסה שוב.",

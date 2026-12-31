@@ -15,6 +15,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ConnectionPool
+import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -155,7 +157,7 @@ object ServerClient {
             put("mode", JsonPrimitive(if (audioOnly) "audio" else "video"))
             put("max_mb", JsonPrimitive(maxMb.coerceAtLeast(0)))
         }.toString()
-        return runJob("/download", body, into, "ההורדה נכשלה בשרת", onProgress)
+        return runJob({ post("/download", body) }, into, "ההורדה נכשלה בשרת", onProgress)
     }
 
     /**
@@ -183,7 +185,69 @@ object ServerClient {
             put("quality", JsonPrimitive(quality))
             put("count", JsonPrimitive(1))
         }.toString()
-        return runJob("/image", body, into, "יצירת התמונה נכשלה", onProgress)
+        return runJob({ post("/image", body) }, into, "יצירת התמונה נכשלה", onProgress)
+    }
+
+    /**
+     * Has the studio change a picture, described in words.
+     *
+     * The picture goes up with the request: the studio is on another machine
+     * and cannot read this phone's storage.
+     */
+    suspend fun editImage(
+        prompt: String,
+        source: File,
+        quality: String = "balanced",
+        into: File,
+        onProgress: suspend (String) -> Unit = {},
+    ): Result {
+        if (!can("image")) {
+            throw ServerUnavailable(
+                "סטודיו התמונות לא פועל. תפעיל אותו במחשב ונסה שוב.",
+            )
+        }
+        if (!source.isFile || source.length() == 0L) {
+            throw IllegalStateException("לא הצלחתי לקרוא את התמונה")
+        }
+        return runJob(
+            { upload("/edit", prompt, quality, source) },
+            into,
+            "עריכת התמונה נכשלה",
+            onProgress,
+        )
+    }
+
+    /** Sends a picture and the words describing what to do with it. */
+    private suspend fun upload(
+        path: String,
+        prompt: String,
+        quality: String,
+        source: File,
+    ): String = withContext(Dispatchers.IO) {
+        val body = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("prompt", prompt)
+            .addFormDataPart("quality", quality)
+            .addFormDataPart(
+                "image",
+                source.name,
+                source.asRequestBody("application/octet-stream".toMediaType()),
+            )
+            .build()
+        val request = Request.Builder()
+            .url("${base()}$path")
+            .header("Authorization", "Bearer ${token()}")
+            .post(body)
+            .build()
+        naming(path) {
+            // The transfer client: sending a picture takes longer than asking
+            // a question does.
+            transfer.newCall(request).execute().use { response ->
+                val text = response.body?.string().orEmpty()
+                if (!response.isSuccessful) error(describe(response.code, text))
+                text
+            }
+        }
     }
 
     /**
@@ -193,13 +257,12 @@ object ServerClient {
      * rather than holding a connection open on a mobile network.
      */
     private suspend fun runJob(
-        path: String,
-        body: String,
+        open: suspend () -> String,
         into: File,
         whenItFails: String,
         onProgress: suspend (String) -> Unit,
     ): Result {
-        val started = json.parseToJsonElement(post(path, body)).jsonObject
+        val started = json.parseToJsonElement(open()).jsonObject
         val id = started["id"]?.jsonPrimitive?.content
             ?: throw ServerUnavailable("השרת לא החזיר מזהה עבודה")
 

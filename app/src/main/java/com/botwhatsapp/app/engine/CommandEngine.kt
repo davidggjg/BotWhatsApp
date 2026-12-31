@@ -261,6 +261,7 @@ class CommandEngine(private val context: Context) {
             }
 
             ActionType.GENERATE_IMAGE -> generateImage(cmd, msg)
+            ActionType.EDIT_IMAGE -> editImage(cmd, msg)
 
             ActionType.SUMMARIZE -> summarize(cmd, msg)
 
@@ -360,6 +361,61 @@ class CommandEngine(private val context: Context) {
                 mimeType = "image/png",
             )
         } finally {
+            workDir.deleteRecursively()
+        }
+    }
+
+    /**
+     * Changes a picture, described in words.
+     *
+     * The picture is fetched from WhatsApp and sent up to the studio, which
+     * runs on the home machine: it cannot reach into this phone.
+     */
+    private suspend fun editImage(cmd: Command, msg: IncomingMessage) {
+        val targetId = when {
+            msg.mediaType == "image" -> msg.id
+            msg.quotedId.isNotEmpty() && msg.quotedMediaType == "image" -> msg.quotedId
+            else -> throw IllegalStateException(
+                "תגיב עם הפקודה על תמונה, וכתוב מה לשנות",
+            )
+        }
+        val wanted = cmd.argumentOf(msg.body).trim()
+        if (wanted.isBlank()) {
+            throw IllegalStateException(
+                "תכתוב מה לשנות, למשל \"${cmd.trigger} תעשה את זה בלילה\"",
+            )
+        }
+        if (!ServerClient.configured()) {
+            throw IllegalStateException(
+                "עריכת תמונות דורשת את השרת הביתי. תגדיר אותו בהגדרות ← שרת ביתי.",
+            )
+        }
+
+        acknowledge(msg, "🖌️ עורך…", "🖌️")
+        val source = File(BotBridge.workDir, "edit_src_$targetId")
+        val workDir = File(BotBridge.workDir, "edit_${System.currentTimeMillis()}")
+            .apply { mkdirs() }
+        try {
+            BotBridge.downloadMedia(targetId, source).getOrThrow()
+            val result = ServerClient.editImage(
+                prompt = wanted,
+                source = source,
+                // The payload carries the quality, so one command can be set
+                // to be quick and another to be careful.
+                quality = cmd.payload.trim().ifBlank { "balanced" },
+                into = workDir,
+                onProgress = { LogStore.info("studio: $it") },
+            )
+            clearReaction(msg)
+            deliverFile(
+                msg = msg,
+                file = result.file,
+                kind = "image",
+                caption = wanted,
+                mimeType = "image/png",
+            )
+        } finally {
+            source.delete()
             workDir.deleteRecursively()
         }
     }

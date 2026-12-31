@@ -299,6 +299,7 @@ internal fun actionLabel(action: ActionType) = when (action) {
     ActionType.REMIND -> "תזכורת"
     ActionType.SCHEDULE -> "שליחה מתוזמנת"
     ActionType.GENERATE_IMAGE -> "צור תמונה (שרת)"
+    ActionType.EDIT_IMAGE -> "ערוך תמונה (שרת)"
     ActionType.SUMMARIZE -> "סכם שיחה"
     ActionType.ASK_AI -> "שאל AI"
     ActionType.SAVE_MEDIA -> "שמור לגלריה"
@@ -316,5 +317,6 @@ private fun payloadLabel(action: ActionType) = when (action) {
     ActionType.ASK_AI -> "הוראות למודל (ריק = ברירת מחדל)"
     ActionType.SUMMARIZE -> "הוראות לסיכום (ריק = ברירת מחדל)"
     ActionType.GENERATE_IMAGE -> "יחס גובה-רוחב, למשל 1:1 או 16:9 (ריק = ריבוע)"
+    ActionType.EDIT_IMAGE -> "איכות: fast, balanced או high (ריק = balanced)"
     else -> "פרמטרים (לא חובה)"
 }

@@ -197,20 +197,7 @@ def generate(
     English itself with a model on that same machine, so nothing is sent
     anywhere to be translated.
     """
-    url = base_url(cfg)
-    health = status(cfg, force=True)
-    if not health["up"]:
-        raise RuntimeError(
-            (
-            "סטודיו התמונות לא עונה ("
-            + route(cfg)
-            + "). אם הוא פועל במחשב, כנראה הסוכן נפל - "
-            + "תפעיל מחדש את run-agent.bat."
-        ),
-        )
-    if not health["ready"]:
-        raise RuntimeError("סטודיו התמונות עוד טוען מודלים. נסה בעוד דקה.")
-
+    url = _ready_or_explain(cfg)
     out_dir = cfg.work_path / job.id
     out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -241,24 +228,71 @@ def generate(
         if not job_id:
             raise RuntimeError("הסטודיו לא החזיר מזהה עבודה")
 
-        result = _await(client, url, job_id, job)
-        names = _image_names(result)
-        if not names:
-            raise RuntimeError("העבודה הסתיימה אך לא הוחזרה תמונה")
+        _collect(client, url, job_id, job, out_dir)
 
-        job.progress = "מוריד את התמונה"
-        first = names[0]
-        picture = client.get(f"{url}/api/image/{first}", timeout=300.0)
-        if picture.status_code >= 400:
-            raise RuntimeError(_explain(picture))
-        target = out_dir / Path(first).name
-        target.write_bytes(picture.content)
 
+def _ready_or_explain(cfg: Config) -> str:
+    """The studio's address, or a refusal that says what to do about it."""
+    health = status(cfg, force=True)
+    if not health["up"]:
+        raise RuntimeError(
+            "סטודיו התמונות לא עונה ("
+            + route(cfg)
+            + "). אם הוא פועל במחשב, כנראה הסוכן נפל - "
+            + "תפעיל מחדש את run-agent.bat.",
+        )
+    if not health["ready"]:
+        raise RuntimeError("סטודיו התמונות עוד טוען מודלים. נסה בעוד דקה.")
+    return base_url(cfg)
+
+
+def _collect(
+    client: httpx.Client, url: str, job_id: str, job: Job, out_dir: Path,
+) -> None:
+    """Waits for the studio's job and brings its picture back."""
+    result = _await(client, url, job_id, job)
+    names = _image_names(result)
+    if not names:
+        raise RuntimeError("העבודה הסתיימה אך לא הוחזרה תמונה")
+
+    job.progress = "מוריד את התמונה"
+    first = names[0]
+    picture = client.get(f"{url}/api/image/{first}", timeout=300.0)
+    if picture.status_code >= 400:
+        raise RuntimeError(_explain(picture))
+    target = out_dir / Path(first).name
+    target.write_bytes(picture.content)
     if target.stat().st_size == 0:
         raise RuntimeError("התמונה שהגיעה מהסטודיו ריקה")
+
     job.result = str(target)
     job.meta["images"] = names
     job.progress = "מוכן"
+
+
+def edit(job: Job, cfg: Config, prompt: str, source: Path, quality: str = "balanced") -> None:
+    """Changes a picture the user sent, by describing the change in words.
+
+    The studio takes the picture itself rather than a path: it runs on the
+    other machine and cannot see our disk.
+    """
+    url = _ready_or_explain(cfg)
+    out_dir = cfg.work_path / job.id
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    job.progress = "שולח את התמונה לסטודיו"
+    with httpx.Client(timeout=1200.0) as client:
+        started = client.post(
+            f"{url}/api/edit",
+            data={"prompt": prompt, "quality": quality},
+            files={"image": (source.name, source.read_bytes(), "image/jpeg")},
+        )
+        if started.status_code >= 400:
+            raise RuntimeError(_explain(started))
+        job_id = _job_id(started.json())
+        if not job_id:
+            raise RuntimeError("הסטודיו לא החזיר מזהה עבודה")
+        _collect(client, url, job_id, job, out_dir)
 
 
 def _await(client: httpx.Client, url: str, job_id: str, job: Job) -> Any:

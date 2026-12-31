@@ -67,6 +67,7 @@ enum class ActionType {
 
     /** Have the home server's image studio draw something. */
     GENERATE_IMAGE,
+    EDIT_IMAGE,
 
     /** Ask a language model and reply with the answer. */
     ASK_AI,

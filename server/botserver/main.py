@@ -13,7 +13,7 @@ import secrets
 import shutil
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Form, File, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
@@ -23,6 +23,9 @@ from .config import CONFIG_PATH, Config, load
 from .jobs import JobStore
 
 VERSION = "1.0.0"
+
+#: The largest picture the phone may send up for editing.
+MAX_UPLOAD = 32 * 1024 * 1024
 
 cfg: Config = load()
 jobs = JobStore(keep_hours=cfg.keep_hours)
@@ -159,6 +162,37 @@ async def start_image(req: ImageRequest) -> dict:
         "image",
         lambda j: images.generate(j, cfg, req.prompt, req.aspect, req.quality, req.count),
         {"prompt": req.prompt},
+    )
+    return job.public()
+
+
+@app.post("/edit", dependencies=[Depends(auth)])
+async def start_edit(
+    prompt: str = Form(...),
+    quality: str = Form("balanced"),
+    image: UploadFile = File(...),
+) -> dict:
+    """Changes a picture the phone sends up, by describing the change."""
+    if not prompt.strip():
+        raise HTTPException(status_code=400, detail="צריך לכתוב מה לשנות")
+    raw = await image.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="קובץ התמונה ריק")
+    if len(raw) > MAX_UPLOAD:
+        raise HTTPException(status_code=413, detail="התמונה גדולה מדי")
+
+    # Kept beside the job so it is swept with it: the job's own directory is
+    # deleted by age along with everything in it, and a picture someone sent
+    # should not outlive the work it was sent for.
+    holding = cfg.work_path / "incoming"
+    holding.mkdir(parents=True, exist_ok=True)
+    source = holding / f"{secrets.token_hex(8)}-{Path(image.filename or 'image').name}"
+    source.write_bytes(raw)
+
+    job = jobs.submit(
+        "edit",
+        lambda j: images.edit(j, cfg, prompt, source, quality),
+        {"prompt": prompt},
     )
     return job.public()
 

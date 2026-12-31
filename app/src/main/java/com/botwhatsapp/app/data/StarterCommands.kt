@@ -11,7 +11,7 @@ object StarterCommands {
      * Bumped when commands are added. Existing installs then receive only the
      * ones they do not already have, matched by trigger.
      */
-    const val VERSION = 10
+    const val VERSION = 11
 
     /**
      * Starter commands whose behaviour changed, matched on what they used to
@@ -36,6 +36,13 @@ object StarterCommands {
     }
 
     fun all(): List<Command> = listOf(
+        Command(
+            name = "צור תמונה",
+            trigger = "צור תמונה",
+            matchType = MatchType.PREFIX,
+            scope = Scope.ALL_CHATS,
+            action = ActionType.GENERATE_IMAGE,
+        ),
         Command(
             name = "שמור",
             trigger = "שמור",

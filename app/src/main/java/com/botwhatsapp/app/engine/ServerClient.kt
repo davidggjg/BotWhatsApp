@@ -109,13 +109,55 @@ object ServerClient {
             put("mode", JsonPrimitive(if (audioOnly) "audio" else "video"))
             put("max_mb", JsonPrimitive(maxMb.coerceAtLeast(0)))
         }.toString()
-        val started = json.parseToJsonElement(post("/download", body)).jsonObject
+        return runJob("/download", body, into, "ההורדה נכשלה בשרת", onProgress)
+    }
+
+    /**
+     * Has the image studio on that machine draw something.
+     *
+     * The prompt goes through as written: the studio translates Hebrew to
+     * English itself, with a model on the same machine, so the words are not
+     * sent anywhere to be translated.
+     */
+    suspend fun generateImage(
+        prompt: String,
+        aspect: String = "1:1",
+        quality: String = "fast",
+        into: File,
+        onProgress: suspend (String) -> Unit = {},
+    ): Result {
+        if (!can("image")) {
+            throw ServerUnavailable(
+                "סטודיו התמונות לא פועל. תפעיל אותו במחשב ונסה שוב.",
+            )
+        }
+        val body = buildJsonObject {
+            put("prompt", JsonPrimitive(prompt))
+            put("aspect", JsonPrimitive(aspect))
+            put("quality", JsonPrimitive(quality))
+            put("count", JsonPrimitive(1))
+        }.toString()
+        return runJob("/image", body, into, "יצירת התמונה נכשלה", onProgress)
+    }
+
+    /**
+     * Starts a job on the server, follows it, and brings its file back.
+     *
+     * The server works for minutes, so this asks every couple of seconds
+     * rather than holding a connection open on a mobile network.
+     */
+    private suspend fun runJob(
+        path: String,
+        body: String,
+        into: File,
+        whenItFails: String,
+        onProgress: suspend (String) -> Unit,
+    ): Result {
+        val started = json.parseToJsonElement(post(path, body)).jsonObject
         val id = started["id"]?.jsonPrimitive?.content
             ?: throw ServerUnavailable("השרת לא החזיר מזהה עבודה")
 
         var seen = ""
-        // The server works for minutes; ask every two seconds rather than
-        // holding a connection open on a mobile network.
         repeat(MAX_POLLS) {
             delay(POLL_MS)
             val state = json.parseToJsonElement(get("/job/$id")).jsonObject
@@ -127,14 +169,14 @@ object ServerClient {
             when (state["state"]?.jsonPrimitive?.content) {
                 "done" -> {
                     val name = state["file"]?.jsonObject?.get("name")?.jsonPrimitive?.content
-                        ?: "download"
+                        ?: "result"
                     return fetch(id, File(into, name)).let { Result(it, name) }
                 }
                 // A failure on the server is a real failure with a real reason,
                 // not a reason to try again on the phone - the phone can do
                 // strictly less.
                 "failed" -> throw IllegalStateException(
-                    state["error"]?.jsonPrimitive?.content.orEmpty().ifBlank { "ההורדה נכשלה בשרת" },
+                    state["error"]?.jsonPrimitive?.content.orEmpty().ifBlank { whenItFails },
                 )
             }
         }

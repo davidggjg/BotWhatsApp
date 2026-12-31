@@ -260,6 +260,8 @@ class CommandEngine(private val context: Context) {
                 reply(msg, answer)
             }
 
+            ActionType.GENERATE_IMAGE -> generateImage(cmd, msg)
+
             ActionType.SUMMARIZE -> summarize(cmd, msg)
 
             ActionType.SAVE_MEDIA -> saveMedia(msg)
@@ -315,6 +317,50 @@ class CommandEngine(private val context: Context) {
                     result.directory.deleteRecursively()
                 }
             }
+        }
+    }
+
+    /**
+     * Draws a picture on the home machine and sends it back.
+     *
+     * Only the server can do this - there is no model on the phone - so when
+     * it is not there this says so rather than failing quietly. Generation
+     * takes tens of seconds to minutes, which in WhatsApp feels like silence,
+     * so the studio's own stage names are logged as they arrive.
+     */
+    private suspend fun generateImage(cmd: Command, msg: IncomingMessage) {
+        val prompt = cmd.argumentOf(msg.body).trim().ifBlank { msg.quotedText.trim() }
+        if (prompt.isBlank()) {
+            throw IllegalStateException("תכתוב מה לצייר, למשל \"${cmd.trigger} חתול על אופניים\"")
+        }
+        if (!ServerClient.configured()) {
+            throw IllegalStateException(
+                "יצירת תמונות דורשת את השרת הביתי. תגדיר אותו בהגדרות ← שרת ביתי.",
+            )
+        }
+
+        acknowledge(msg, "🎨 מצייר…", "🎨")
+        val workDir = File(BotBridge.workDir, "img_${System.currentTimeMillis()}")
+            .apply { mkdirs() }
+        try {
+            val result = ServerClient.generateImage(
+                prompt = prompt,
+                // The payload carries the shape, so a command can be set up
+                // for stories or for a square without editing the trigger.
+                aspect = cmd.payload.trim().ifBlank { "1:1" },
+                into = workDir,
+                onProgress = { LogStore.info("studio: $it") },
+            )
+            clearReaction(msg)
+            deliverFile(
+                msg = msg,
+                file = result.file,
+                kind = "image",
+                caption = prompt,
+                mimeType = "image/png",
+            )
+        } finally {
+            workDir.deleteRecursively()
         }
     }
 

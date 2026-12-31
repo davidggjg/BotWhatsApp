@@ -117,7 +117,7 @@ object BackupFile {
      * Keys left out of a backup unless it was explicitly asked for with
      * secrets: each one is a key to something outside this phone.
      */
-    private val SECRET_KEYS = setOf("groq_api_key", "server_token")
+    private val SECRET_KEYS = setOf("groq_api_key", "server_token", "cloudflare_api_token")
 
     // -----------------------------------------------------------------
 

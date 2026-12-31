@@ -42,6 +42,9 @@ class Settings(private val context: Context) {
         val SERVER_URL = stringPreferencesKey("server_url")
         val SERVER_TOKEN = stringPreferencesKey("server_token")
         val SERVER_FOR_DOWNLOADS = booleanPreferencesKey("server_for_downloads")
+        val CF_ACCOUNT = stringPreferencesKey("cloudflare_account_id")
+        val CF_TOKEN = stringPreferencesKey("cloudflare_api_token")
+        val CLOUD_IMAGES = booleanPreferencesKey("cloud_images")
     }
 
     val botEnabled: Flow<Boolean> = context.dataStore.data.map { it[Keys.BOT_ENABLED] ?: true }
@@ -81,6 +84,15 @@ class Settings(private val context: Context) {
      * for anywhere else.
      */
     val serverToken: Flow<String> = context.dataStore.data.map { it[Keys.SERVER_TOKEN] ?: "" }
+
+    val cloudflareAccount: Flow<String> =
+        context.dataStore.data.map { it[Keys.CF_ACCOUNT] ?: "" }
+    val cloudflareToken: Flow<String> =
+        context.dataStore.data.map { it[Keys.CF_TOKEN] ?: "" }
+
+    /** Whether to draw in the cloud before falling back to the home machine. */
+    val cloudImages: Flow<Boolean> =
+        context.dataStore.data.map { it[Keys.CLOUD_IMAGES] ?: true }
 
     /**
      * Whether downloads should be handed to the server when it answers.
@@ -165,6 +177,9 @@ class Settings(private val context: Context) {
     suspend fun setGroqChatModel(value: String) = put(Keys.GROQ_CHAT_MODEL, value.trim())
     suspend fun setServerUrl(value: String) = put(Keys.SERVER_URL, value.trim().trimEnd('/'))
     suspend fun setServerToken(value: String) = put(Keys.SERVER_TOKEN, value.trim())
+    suspend fun setCloudflareAccount(value: String) = put(Keys.CF_ACCOUNT, value.trim())
+    suspend fun setCloudflareToken(value: String) = put(Keys.CF_TOKEN, value.trim())
+    suspend fun setCloudImages(value: Boolean) = put(Keys.CLOUD_IMAGES, value)
     suspend fun setServerForDownloads(value: Boolean) = put(Keys.SERVER_FOR_DOWNLOADS, value)
     suspend fun setMarkRead(value: Boolean) = put(Keys.MARK_READ, value)
     suspend fun setShowTyping(value: Boolean) = put(Keys.SHOW_TYPING, value)

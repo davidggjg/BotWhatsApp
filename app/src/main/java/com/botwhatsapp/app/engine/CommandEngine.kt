@@ -334,28 +334,23 @@ class CommandEngine(private val context: Context) {
         if (prompt.isBlank()) {
             throw IllegalStateException("תכתוב מה לצייר, למשל \"${cmd.trigger} חתול על אופניים\"")
         }
-        if (!ServerClient.configured()) {
+        if (!CloudImages.configured() && !ServerClient.configured()) {
             throw IllegalStateException(
-                "יצירת תמונות דורשת את השרת הביתי. תגדיר אותו בהגדרות ← שרת ביתי.",
+                "יצירת תמונות דורשת מפתח של Cloudflare או את השרת הביתי. " +
+                    "תגדיר אחד מהם בהגדרות.",
             )
         }
 
         acknowledge(msg, "🎨 מצייר…", "🎨")
+        val aspect = cmd.payload.trim().ifBlank { "1:1" }
         val workDir = File(BotBridge.workDir, "img_${System.currentTimeMillis()}")
             .apply { mkdirs() }
         try {
-            val result = ServerClient.generateImage(
-                prompt = prompt,
-                // The payload carries the shape, so a command can be set up
-                // for stories or for a square without editing the trigger.
-                aspect = cmd.payload.trim().ifBlank { "1:1" },
-                into = workDir,
-                onProgress = { LogStore.info("studio: $it") },
-            )
+            val file = drawSomewhere(prompt, aspect, workDir)
             clearReaction(msg)
             deliverFile(
                 msg = msg,
-                file = result.file,
+                file = file,
                 kind = "image",
                 caption = prompt,
                 mimeType = "image/png",
@@ -363,6 +358,52 @@ class CommandEngine(private val context: Context) {
         } finally {
             workDir.deleteRecursively()
         }
+    }
+
+    /**
+     * Draws in the first place that will.
+     *
+     * Cloudflare first, because it answers whether or not the machine at
+     * home is switched on; the big model, then the quick one; and the home
+     * studio last, which is the only one that works with no internet.
+     *
+     * Each failure is kept and reported together if none of them works. One
+     * place being out of quota is not worth a message on its own, but
+     * "everything failed" without saying why is the kind of message that
+     * wastes an evening.
+     */
+    private suspend fun drawSomewhere(prompt: String, aspect: String, into: File): File {
+        val trouble = mutableListOf<String>()
+
+        if (CloudImages.configured()) {
+            for (model in listOf(CloudImages.KLEIN, CloudImages.SCHNELL)) {
+                try {
+                    return CloudImages.generate(model, prompt, aspect, into)
+                } catch (failed: Exception) {
+                    val name = model.substringAfterLast('/')
+                    LogStore.warn("$name: ${failed.message}")
+                    trouble += "$name: ${failed.message}"
+                }
+            }
+        }
+
+        if (ServerClient.configured()) {
+            try {
+                return ServerClient.generateImage(
+                    prompt = prompt,
+                    aspect = aspect,
+                    into = into,
+                    onProgress = { LogStore.info("studio: $it") },
+                ).file
+            } catch (failed: Exception) {
+                LogStore.warn("studio: ${failed.message}")
+                trouble += "הסטודיו בבית: ${failed.message}"
+            }
+        }
+
+        throw IllegalStateException(
+            "אף אחד מהמקומות לא הצליח לצייר.\n" + trouble.joinToString("\n"),
+        )
     }
 
     /**
@@ -385,9 +426,10 @@ class CommandEngine(private val context: Context) {
                 "תכתוב מה לשנות, למשל \"${cmd.trigger} תעשה את זה בלילה\"",
             )
         }
-        if (!ServerClient.configured()) {
+        if (!CloudImages.configured() && !ServerClient.configured()) {
             throw IllegalStateException(
-                "עריכת תמונות דורשת את השרת הביתי. תגדיר אותו בהגדרות ← שרת ביתי.",
+                "עריכת תמונות דורשת מפתח של Cloudflare או את השרת הביתי. " +
+                    "תגדיר אחד מהם בהגדרות.",
             )
         }
 
@@ -397,19 +439,12 @@ class CommandEngine(private val context: Context) {
             .apply { mkdirs() }
         try {
             BotBridge.downloadMedia(targetId, source).getOrThrow()
-            val result = ServerClient.editImage(
-                prompt = wanted,
-                source = source,
-                // The payload carries the quality, so one command can be set
-                // to be quick and another to be careful.
-                quality = cmd.payload.trim().ifBlank { "balanced" },
-                into = workDir,
-                onProgress = { LogStore.info("studio: $it") },
-            )
+            val quality = cmd.payload.trim().ifBlank { "balanced" }
+            val file = editSomewhere(wanted, source, quality, workDir)
             clearReaction(msg)
             deliverFile(
                 msg = msg,
-                file = result.file,
+                file = file,
                 kind = "image",
                 caption = wanted,
                 mimeType = "image/png",
@@ -418,6 +453,51 @@ class CommandEngine(private val context: Context) {
             source.delete()
             workDir.deleteRecursively()
         }
+    }
+
+    /**
+     * Changes a picture in the first place that will.
+     *
+     * Only klein takes a reference picture, so there is no second cloud
+     * model to fall to here - schnell cannot be given an image at all. The
+     * home studio is the better of the two for this: Cloudflare shrinks the
+     * reference to 512 pixels a side, and Qwen-Image-Edit at home does not.
+     */
+    private suspend fun editSomewhere(
+        wanted: String,
+        source: File,
+        quality: String,
+        into: File,
+    ): File {
+        val trouble = mutableListOf<String>()
+
+        if (CloudImages.configured()) {
+            try {
+                return CloudImages.edit(wanted, source, into)
+            } catch (failed: Exception) {
+                LogStore.warn("klein edit: ${failed.message}")
+                trouble += "הענן: ${failed.message}"
+            }
+        }
+
+        if (ServerClient.configured()) {
+            try {
+                return ServerClient.editImage(
+                    prompt = wanted,
+                    source = source,
+                    quality = quality,
+                    into = into,
+                    onProgress = { LogStore.info("studio: $it") },
+                ).file
+            } catch (failed: Exception) {
+                LogStore.warn("studio edit: ${failed.message}")
+                trouble += "הסטודיו בבית: ${failed.message}"
+            }
+        }
+
+        throw IllegalStateException(
+            "אף אחד מהמקומות לא הצליח לערוך.\n" + trouble.joinToString("\n"),
+        )
     }
 
     /**

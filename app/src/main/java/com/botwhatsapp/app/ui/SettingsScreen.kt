@@ -184,6 +184,35 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
             ServerStatusRow()
         }
 
+        Section("תמונות בענן") {
+            Text(
+                "Cloudflare Workers AI מצייר ועורך תמונות בלי שהמחשב בבית יהיה דלוק. " +
+                    "קודם FLUX.2 klein 4B, ואם הוא נכשל FLUX.1 schnell. " +
+                    "אם שניהם נכשלים זה עובר לסטודיו שבמחשב.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            SwitchRow("לצייר בענן לפני המחשב", settings.cloudImages, scope) {
+                settings.setCloudImages(it)
+            }
+            TextRow("Account ID", settings.cloudflareAccount, scope) {
+                settings.setCloudflareAccount(it)
+            }
+            TextRow("API Token", settings.cloudflareToken, scope, secret = true) {
+                settings.setCloudflareToken(it)
+            }
+            Text(
+                "שני אלה נמצאים אצלך בלוח הבקרה של Cloudflare. הם נשמרים רק במכשיר הזה, " +
+                    "לא נכללים בקובץ ההתקנה, והטוקן לא נכנס לגיבוי.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(
+                "לעריכה: הענן מקטין את התמונה ל-512 פיקסל לפני שהוא עובד עליה, " +
+                    "והסטודיו שבמחשב לא. אם איכות העריכה חשובה לך יותר ממהירות, " +
+                    "כבה את המתג שלמעלה כשהמחשב דלוק.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+
         Section("גיבוי ושחזור") {
             BackupRow()
         }

@@ -12,12 +12,16 @@
 #
 # לא דורש הרשאות מנהל: חיבור יוצא מותר גם כשחיבור נכנס חסום.
 
-set -euo pipefail
+set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$HERE"
 
 CMD=/mnt/c/Windows/System32/cmd.exe
 [ -x "$CMD" ] || { echo "אין גישה ל-cmd.exe — WSL interop כבוי"; exit 1; }
+
+# cmd.exe לא יודע לעבוד מתוך תיקיית לינוקס ונכשל ב-"Invalid argument",
+# אז כל קריאה אליו נעשית מתוך תיקייה שווינדוס מכיר.
+win() { ( cd /mnt/c && "$CMD" "$@" ); }
 
 say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 
@@ -56,11 +60,14 @@ BAT="$DEST/run-agent.bat"
 echo "נוצר $BAT"
 
 say "3/4 — מפעיל עכשיו"
-"$CMD" /c start "" /min "$WIN_DEST\\run-agent.bat"
+win /c start "" /min "$WIN_DEST\\run-agent.bat" || {
+  echo "ההפעלה נכשלה. אפשר להפעיל ידנית בלחיצה כפולה על:"
+  echo "  $DEST/run-agent.bat"
+}
 sleep 4
 
 say "4/4 — מוסיף להפעלה אוטומטית"
-WINUSER=$("$CMD" /c "echo %USERNAME%" 2>/dev/null | tr -d '\r\n')
+WINUSER=$(win /c "echo %USERNAME%" 2>/dev/null | tr -d '\r\n')
 STARTUP="/mnt/c/Users/$WINUSER/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup"
 if [ -d "$STARTUP" ]; then
   {

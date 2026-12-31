@@ -1,0 +1,7 @@
+# Pinned so a reinstall a year from now behaves the way it did on the day it
+# was set up. Raise them deliberately, not by accident.
+fastapi==0.122.0
+uvicorn[standard]==0.41.0
+yt-dlp==2026.12.12
+httpx==0.29.0
+python-multipart==0.0.22

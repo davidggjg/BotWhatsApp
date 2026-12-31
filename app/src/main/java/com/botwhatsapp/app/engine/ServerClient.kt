@@ -14,6 +14,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -44,7 +45,19 @@ object ServerClient {
         .connectTimeout(4, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
-        .retryOnConnectionFailure(false)
+        // On: a connection kept in the pool can be closed by the server
+        // between one request and the next, and the next request then fails
+        // with "unexpected end of stream" on a server that is perfectly
+        // healthy. Retrying the connection is the only cure - the two ends
+        // cannot agree on when an idle socket died. It does not make a server
+        // that is really down any slower to give up on: this retries a failed
+        // connection, not a refusal.
+        .retryOnConnectionFailure(true)
+        // Drop an idle connection well before the server would. Keeping this
+        // shorter than the server's own idle timeout means we close first,
+        // which is the quiet way round: the race above then happens rarely
+        // instead of often.
+        .connectionPool(ConnectionPool(2, 20, TimeUnit.SECONDS))
         .build()
 
     /** The file transfer needs longer than a question does. */

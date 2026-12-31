@@ -70,7 +70,7 @@ Wants=network-online.target
 Type=simple
 User=$(id -un)
 WorkingDirectory=$HERE
-ExecStart=$HERE/.venv/bin/python -m uvicorn botserver.main:app --host 0.0.0.0 --port $(./.venv/bin/python -c "import json;print(json.load(open('config.json'))['port'])")
+ExecStart=$HERE/.venv/bin/python -m uvicorn botserver.main:app --timeout-keep-alive 120 --host 0.0.0.0 --port $(./.venv/bin/python -c "import json;print(json.load(open('config.json'))['port'])")
 Restart=always
 RestartSec=5
 # הגבלות: השירות לא צריך גישה לכלום חוץ מהתיקייה שלו ומהאחסון.

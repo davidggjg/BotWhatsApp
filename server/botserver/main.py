@@ -7,6 +7,7 @@ request is never answered with anything but 401.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import secrets
 import shutil
@@ -17,6 +18,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from . import download, images
+from .tunnel import Tunnel
 from .config import CONFIG_PATH, Config, load
 from .jobs import JobStore
 
@@ -24,12 +26,17 @@ VERSION = "1.0.0"
 
 cfg: Config = load()
 jobs = JobStore(keep_hours=cfg.keep_hours)
+# A lambda so the token is read when a line is offered, not now:
+# current_token is defined further down, and the token can change.
+tunnel = Tunnel(cfg, lambda: current_token())
 app = FastAPI(title="BotWhatsApp server", version=VERSION, docs_url=None, redoc_url=None)
 
 
 @app.on_event("startup")
 async def _startup() -> None:
     jobs.start()
+    await tunnel.start()
+    images.tunnel_url = lambda: tunnel.local_url if tunnel.connected else None
 
 
 #: The token as it was last read, with the file's timestamp it came from.
@@ -89,9 +96,15 @@ async def health() -> dict:
     """What this server can actually do right now.
 
     The phone asks this before sending work, and falls back to doing the job
-    itself when the answer does not come. So it stays cheap: no disk scan, no
-    network call, nothing that can hang.
+    itself when the answer does not come. So it stays cheap: the studio's
+    answer is cached, and asked for in a thread.
+
+    In a thread because the ask is synchronous and the reverse tunnel runs in
+    this event loop: blocking the loop to wait for a reply that the loop has
+    to deliver is a deadlock, and it showed up as "the studio is not running"
+    while generating pictures worked perfectly.
     """
+    studio_health = await asyncio.to_thread(images.status, cfg)
     usage = shutil.disk_usage(cfg.storage_path)
     return {
         "version": VERSION,
@@ -101,7 +114,9 @@ async def health() -> dict:
             "merge": download.have("ffmpeg"),
             # Asked for real rather than taken from the config: the studio is
             # started by hand on the Windows side and is off most of the time.
-            "image": images.status(cfg)["ready"],
+            "image": studio_health["ready"],
+            # Whether the Windows agent is holding a line open for us.
+            "tunnel": tunnel.connected,
         },
         "queue": jobs.queued(),
         "disk": {
@@ -151,7 +166,9 @@ async def start_image(req: ImageRequest) -> dict:
 @app.get("/studio", dependencies=[Depends(auth)])
 async def studio() -> dict:
     """Whether the image studio is up, for a clear answer in the app."""
-    return images.status(cfg)
+    answer = await asyncio.to_thread(images.status, cfg, True)
+    answer["tunnel"] = tunnel.connected
+    return answer
 
 
 @app.get("/job/{job_id}", dependencies=[Depends(auth)])

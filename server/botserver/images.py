@@ -12,7 +12,7 @@ import re
 import subprocess
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import httpx
 
@@ -64,7 +64,25 @@ def windows_host() -> str:
     return "127.0.0.1"
 
 
+#: Set by the server when a reverse tunnel is available: returns the address
+#: to use instead of dialling the Windows host directly, or None.
+#:
+#: A hook rather than an import, so this module does not need to know the
+#: tunnel exists - it only needs somewhere better to send the traffic when
+#: there is one.
+tunnel_url: Callable[[], str | None] = lambda: None
+
+
 def base_url(cfg: Config) -> str:
+    """Where the studio is reachable right now.
+
+    The tunnel comes first when it is up: it exists precisely because the
+    direct address is blocked, so if both look available the tunnel is the one
+    that actually works.
+    """
+    through = tunnel_url()
+    if through:
+        return through.rstrip("/")
     if cfg.image_api:
         return cfg.image_api.rstrip("/")
     return f"http://{windows_host()}:{cfg.image_port}"

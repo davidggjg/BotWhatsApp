@@ -47,6 +47,12 @@ class Config:
     image_api: str = ""
     image_port: int = 7860
 
+    #: A way in for a studio behind a firewall that refuses inbound
+    #: connections: an agent on that machine dials out to this port and holds
+    #: the line open. Off unless the agent actually connects.
+    tunnel_agent_port: int = 8778
+    tunnel_local_port: int = 7861
+
     #: Hard ceiling on a single download, in megabytes. Stops one bad link
     #: from filling the disk.
     max_download_mb: int = 4096

@@ -367,7 +367,8 @@ private fun ServerStatusRow() {
                         } else {
                             val health = ServerClient.health(force = true)
                             if (health == null) {
-                                "לא עונה — בדוק שה-VPN דלוק ושהשירות רץ"
+                                ServerClient.whyUnreachable()
+                                    .ifBlank { "לא עונה, בלי סיבה ברורה" }
                             } else {
                                 val can = health["can"]?.jsonObject
                                 val free = health["disk"]?.jsonObject

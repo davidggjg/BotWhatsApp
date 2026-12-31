@@ -1,8 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  The home server is reached over Tailscale at an address the user types in,
+  on a private network, over plain HTTP.
+
+  Android refuses cleartext by default, and its config cannot express "any
+  private address": domain entries accept names and single literals, never
+  ranges. So cleartext is permitted and the protection is placed where it can
+  actually be enforced - every outside service this app talks to is reached by
+  an https:// URL written in the code, so none of them can be downgraded by
+  this setting. What it allows is exactly the one case it is here for: a
+  machine on the user's own network, named by the user.
+-->
 <network-security-config>
-    <base-config cleartextTrafficPermitted="false" />
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="false">127.0.0.1</domain>
-        <domain includeSubdomains="false">localhost</domain>
-    </domain-config>
+    <base-config cleartextTrafficPermitted="true" />
 </network-security-config>

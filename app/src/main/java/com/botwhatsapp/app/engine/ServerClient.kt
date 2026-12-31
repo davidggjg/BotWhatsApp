@@ -71,6 +71,29 @@ object ServerClient {
      */
     suspend fun reachable(): Boolean = health() != null
 
+    /**
+     * Tries the server once and says what went wrong, in the user's words.
+     *
+     * Separate from [health] because that one is deliberately quiet - it is
+     * called before every command and must not shout - while this is what the
+     * settings screen shows when somebody presses the button and wants to know
+     * why.
+     */
+    suspend fun whyUnreachable(): String = runCatching { get("/health") }
+        .fold(onSuccess = { "" }, onFailure = { failure ->
+            val reason = failure.message.orEmpty()
+            when {
+                "CLEARTEXT" in reason.uppercase() ->
+                    "אנדרואיד חסם את החיבור כי הוא לא מוצפן — צריך גרסה חדשה של האפליקציה"
+                "Failed to connect" in reason || "timeout" in reason.lowercase() ->
+                    "אין מענה בכתובת הזו. בדוק שה-VPN דלוק בטלפון ושהשירות רץ במחשב."
+                "Unable to resolve host" in reason ->
+                    "השם בכתובת לא נמצא. נסה את מספר ה-IP במקום, או בדוק ש-MagicDNS דלוק."
+                reason.isBlank() -> "החיבור נכשל בלי הסבר"
+                else -> reason
+            }
+        })
+
     /** The server's own account of what it can do, or null if it is not there. */
     suspend fun health(force: Boolean = false): JsonObject? {
         if (!configured()) return null

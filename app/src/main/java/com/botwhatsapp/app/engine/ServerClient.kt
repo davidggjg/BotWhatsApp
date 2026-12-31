@@ -54,11 +54,20 @@ object ServerClient {
         // that is really down any slower to give up on: this retries a failed
         // connection, not a refusal.
         .retryOnConnectionFailure(true)
-        // Drop an idle connection well before the server would. Keeping this
-        // shorter than the server's own idle timeout means we close first,
-        // which is the quiet way round: the race above then happens rarely
-        // instead of often.
-        .connectionPool(ConnectionPool(2, 20, TimeUnit.SECONDS))
+        // Keep no connection between requests at all.
+        //
+        // Reusing one is the usual thing to do and it kept failing here: a
+        // connection that looks good in the pool has often been closed at the
+        // far end - by the server, by Tailscale, by the phone falling asleep -
+        // and the next request dies on it with "server disconnected". Three
+        // attempts to tune the two ends into agreement did not fix it, because
+        // there is nothing to agree about: neither end can know the other
+        // hung up.
+        //
+        // A fresh connection costs a handshake, a few tens of milliseconds on
+        // a home network, against requests that come seconds apart. Paying it
+        // every time is cheaper than one lost picture.
+        .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
         .build()
 
     /** The file transfer needs longer than a question does. */
@@ -263,15 +272,29 @@ object ServerClient {
         target
     }
 
+    /**
+     * Says which request failed, in the message.
+     *
+     * "Server disconnected without sending a response" says nothing about
+     * which of four requests it was, and a whole evening went into guessing.
+     */
+    private fun <T> naming(path: String, call: () -> T): T = try {
+        call()
+    } catch (broken: IOException) {
+        throw IOException("$path: ${broken.message}", broken)
+    }
+
     private suspend fun get(path: String): String = withContext(Dispatchers.IO) {
         val request = Request.Builder()
             .url("${base()}$path")
             .header("Authorization", "Bearer ${token()}")
             .build()
-        http.newCall(request).execute().use { response ->
-            val text = response.body?.string().orEmpty()
-            if (!response.isSuccessful) error(describe(response.code, text))
-            text
+        naming(path) {
+            http.newCall(request).execute().use { response ->
+                val text = response.body?.string().orEmpty()
+                if (!response.isSuccessful) error(describe(response.code, text))
+                text
+            }
         }
     }
 
@@ -281,10 +304,12 @@ object ServerClient {
             .header("Authorization", "Bearer ${token()}")
             .post(body.toRequestBody("application/json".toMediaType()))
             .build()
-        http.newCall(request).execute().use { response ->
-            val text = response.body?.string().orEmpty()
-            if (!response.isSuccessful) error(describe(response.code, text))
-            text
+        naming(path) {
+            http.newCall(request).execute().use { response ->
+                val text = response.body?.string().orEmpty()
+                if (!response.isSuccessful) error(describe(response.code, text))
+                text
+            }
         }
     }
 

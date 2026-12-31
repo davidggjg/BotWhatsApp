@@ -215,7 +215,11 @@ def generate(
     out_dir.mkdir(parents=True, exist_ok=True)
 
     job.progress = "שולח לסטודיו"
-    with httpx.Client(timeout=60.0) as client:
+    # Generous, because this is the request that waits for a card to load a
+    # model. A minute is not enough for a cold start, and the queue runs one
+    # job at a time anyway, so a studio that really has hung holds up nothing
+    # but itself.
+    with httpx.Client(timeout=180.0) as client:
         started = client.post(
             f"{url}/api/generate",
             # The studio reads these as form fields, not JSON.

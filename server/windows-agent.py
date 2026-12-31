@@ -84,6 +84,16 @@ def hold_one(host: str, token: str) -> None:
                 continue
 
             studio = socket.create_connection(STUDIO, timeout=20)
+            # The timeout above is for reaching the studio, not for waiting on
+            # it. Left in place it applies to every read that follows, and the
+            # studio takes far longer than twenty seconds to answer the first
+            # request after it loads a model into the card - so the agent cut
+            # it off mid-answer, every time, at the same twenty seconds, and
+            # the server reported "server disconnected".
+            #
+            # A fake studio answering instantly never showed this. Only a real
+            # one does.
+            studio.settimeout(None)
         except OSError:
             line.close()
             time.sleep(RETRY_S)

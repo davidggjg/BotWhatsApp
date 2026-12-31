@@ -96,6 +96,16 @@ _status_cache: tuple[float, dict] = (0.0, {})
 STATUS_CACHE_S = 10.0
 
 
+def route(cfg: Config) -> str:
+    """How we are reaching the studio, in words, for an error worth reading.
+
+    "The studio is not running" sends someone to the machine to start a
+    program that is already running. Which road we took narrows it down
+    before they walk over there.
+    """
+    return "דרך המנהרה" if tunnel_url() else "ישירות"
+
+
 def status(cfg: Config, force: bool = False) -> dict:
     """Whether the studio is up and has its models loaded.
 
@@ -191,7 +201,12 @@ def generate(
     health = status(cfg, force=True)
     if not health["up"]:
         raise RuntimeError(
-            "סטודיו התמונות לא פועל. תפעיל את START.bat במחשב ונסה שוב.",
+            (
+            "סטודיו התמונות לא עונה ("
+            + route(cfg)
+            + "). אם הוא פועל במחשב, כנראה הסוכן נפל - "
+            + "תפעיל מחדש את run-agent.bat."
+        ),
         )
     if not health["ready"]:
         raise RuntimeError("סטודיו התמונות עוד טוען מודלים. נסה בעוד דקה.")

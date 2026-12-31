@@ -7,6 +7,7 @@ request is never answered with anything but 401.
 
 from __future__ import annotations
 
+import json
 import secrets
 import shutil
 from pathlib import Path
@@ -16,7 +17,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from . import download, images
-from .config import Config, load
+from .config import CONFIG_PATH, Config, load
 from .jobs import JobStore
 
 VERSION = "1.0.0"
@@ -31,6 +32,35 @@ async def _startup() -> None:
     jobs.start()
 
 
+#: The token as it was last read, with the file's timestamp it came from.
+_token_cache: tuple[float, str] = (0.0, "")
+
+
+def current_token() -> str:
+    """The token the config file holds right now.
+
+    Read from disk rather than from the copy made at start-up, so replacing a
+    token takes effect without a restart. The first version kept the value in
+    memory, which meant a rotated token was rejected until someone thought to
+    restart the service - a confusing failure that looked like a wrong token.
+
+    The file is only re-read when its timestamp changes, so the usual case
+    costs one stat() rather than an open().
+    """
+    global _token_cache
+    try:
+        stamp = CONFIG_PATH.stat().st_mtime
+    except OSError:
+        return cfg.token
+    if stamp != _token_cache[0]:
+        try:
+            fresh = json.loads(CONFIG_PATH.read_text(encoding="utf-8")).get("token", "")
+        except (OSError, ValueError):
+            return cfg.token
+        _token_cache = (stamp, fresh)
+    return _token_cache[1] or cfg.token
+
+
 async def auth(authorization: str = Header(default="")) -> None:
     """Checks the token in constant time.
 
@@ -40,7 +70,7 @@ async def auth(authorization: str = Header(default="")) -> None:
     """
     prefix = "bearer "
     given = authorization[len(prefix):] if authorization.lower().startswith(prefix) else ""
-    if not given or not secrets.compare_digest(given, cfg.token):
+    if not given or not secrets.compare_digest(given, current_token()):
         raise HTTPException(status_code=401, detail="unauthorized")
 
 

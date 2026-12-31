@@ -1,0 +1,197 @@
+package com.botwhatsapp.app.engine
+
+import com.botwhatsapp.app.BotApp
+import com.botwhatsapp.app.core.LogStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+/**
+ * Talks to the home server, when there is one and it answers.
+ *
+ * Everything here is written so that the server being away is ordinary rather
+ * than an error: [reachable] is the question every caller asks first, it
+ * answers quickly or not at all, and the answer is remembered for a short
+ * while so a dozen commands in a row do not each wait on the network.
+ */
+object ServerClient {
+
+    /**
+     * A finished piece of work: the file, and what the server called it.
+     */
+    data class Result(val file: File, val name: String)
+
+    class ServerUnavailable(message: String) : Exception(message)
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    private val http = OkHttpClient.Builder()
+        // Short: the point of asking is to find out quickly whether to bother.
+        .connectTimeout(4, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(false)
+        .build()
+
+    /** The file transfer needs longer than a question does. */
+    private val transfer = http.newBuilder()
+        .readTimeout(10, TimeUnit.MINUTES)
+        .build()
+
+    private var lastCheck = 0L
+    private var lastAnswer: JsonObject? = null
+
+    private const val CACHE_MS = 30_000L
+
+    private suspend fun base(): String = BotApp.settings.serverUrl.first().trim().trimEnd('/')
+
+    private suspend fun token(): String = BotApp.settings.serverToken.first().trim()
+
+    suspend fun configured(): Boolean = base().isNotBlank() && token().isNotBlank()
+
+    /**
+     * Whether the server is there, asked at most once every thirty seconds.
+     *
+     * Never throws: a caller that cannot reach the server should carry on
+     * doing the work itself, not fail.
+     */
+    suspend fun reachable(): Boolean = health() != null
+
+    /** The server's own account of what it can do, or null if it is not there. */
+    suspend fun health(force: Boolean = false): JsonObject? {
+        if (!configured()) return null
+        val now = System.currentTimeMillis()
+        if (!force && now - lastCheck < CACHE_MS) return lastAnswer
+        val answer = runCatching { get("/health") }
+            .onFailure { LogStore.info("server: not reachable (${it.message})") }
+            .getOrNull()
+            ?.let { runCatching { json.parseToJsonElement(it).jsonObject }.getOrNull() }
+        lastCheck = now
+        lastAnswer = answer
+        return answer
+    }
+
+    /** Whether the server says it can do this, without a second round trip. */
+    suspend fun can(what: String): Boolean =
+        health()?.get("can")?.jsonObject?.get(what)?.jsonPrimitive?.booleanOrNull == true
+
+    /**
+     * Downloads a link on the server and brings the file back.
+     *
+     * Throws [ServerUnavailable] when the server is not there or cannot help,
+     * which the caller treats as "do it on the phone" rather than as failure.
+     */
+    suspend fun download(
+        url: String,
+        audioOnly: Boolean,
+        maxMb: Int,
+        into: File,
+        onProgress: suspend (String) -> Unit = {},
+    ): Result {
+        if (!can("download")) throw ServerUnavailable("השרת לא זמין")
+
+        val body = buildJsonObject {
+            put("url", JsonPrimitive(url))
+            put("mode", JsonPrimitive(if (audioOnly) "audio" else "video"))
+            put("max_mb", JsonPrimitive(maxMb.coerceAtLeast(0)))
+        }.toString()
+        val started = json.parseToJsonElement(post("/download", body)).jsonObject
+        val id = started["id"]?.jsonPrimitive?.content
+            ?: throw ServerUnavailable("השרת לא החזיר מזהה עבודה")
+
+        var seen = ""
+        // The server works for minutes; ask every two seconds rather than
+        // holding a connection open on a mobile network.
+        repeat(MAX_POLLS) {
+            delay(POLL_MS)
+            val state = json.parseToJsonElement(get("/job/$id")).jsonObject
+            val progress = state["progress"]?.jsonPrimitive?.content.orEmpty()
+            if (progress.isNotBlank() && progress != seen) {
+                seen = progress
+                onProgress(progress)
+            }
+            when (state["state"]?.jsonPrimitive?.content) {
+                "done" -> {
+                    val name = state["file"]?.jsonObject?.get("name")?.jsonPrimitive?.content
+                        ?: "download"
+                    return fetch(id, File(into, name)).let { Result(it, name) }
+                }
+                // A failure on the server is a real failure with a real reason,
+                // not a reason to try again on the phone - the phone can do
+                // strictly less.
+                "failed" -> throw IllegalStateException(
+                    state["error"]?.jsonPrimitive?.content.orEmpty().ifBlank { "ההורדה נכשלה בשרת" },
+                )
+            }
+        }
+        throw IllegalStateException("השרת לא סיים בזמן")
+    }
+
+    private suspend fun fetch(jobId: String, target: File): File = withContext(Dispatchers.IO) {
+        target.parentFile?.mkdirs()
+        val request = Request.Builder()
+            .url("${base()}/job/$jobId/file")
+            .header("Authorization", "Bearer ${token()}")
+            .build()
+        transfer.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) error("השרת סירב למסור את הקובץ (${response.code})")
+            val stream = response.body?.byteStream() ?: error("השרת החזיר תשובה ריקה")
+            target.outputStream().use { out -> stream.copyTo(out, DEFAULT_BUFFER_SIZE) }
+        }
+        if (!target.isFile || target.length() == 0L) error("הקובץ שהגיע מהשרת ריק")
+        target
+    }
+
+    private suspend fun get(path: String): String = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url("${base()}$path")
+            .header("Authorization", "Bearer ${token()}")
+            .build()
+        http.newCall(request).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) error(describe(response.code, text))
+            text
+        }
+    }
+
+    private suspend fun post(path: String, body: String): String = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url("${base()}$path")
+            .header("Authorization", "Bearer ${token()}")
+            .post(body.toRequestBody("application/json".toMediaType()))
+            .build()
+        http.newCall(request).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) error(describe(response.code, text))
+            text
+        }
+    }
+
+    /** Turns the server's refusal into something worth reading. */
+    private fun describe(code: Int, body: String): String = when (code) {
+        401 -> "הטוקן של השרת שגוי — תעתיק אותו מחדש מההתקנה"
+        503 -> "השרת חי אבל חסר לו כלי: $body"
+        else -> runCatching {
+            json.parseToJsonElement(body).jsonObject["detail"]?.jsonPrimitive?.content
+        }.getOrNull() ?: "השרת החזיר שגיאה $code"
+    }
+
+    private const val POLL_MS = 2_000L
+
+    /** Twenty minutes. A merge of a long video can genuinely take that. */
+    private const val MAX_POLLS = 600
+}

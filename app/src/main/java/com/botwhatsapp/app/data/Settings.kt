@@ -39,6 +39,9 @@ class Settings(private val context: Context) {
         val BLUE_TTS_ENABLED = booleanPreferencesKey("blue_tts_enabled")
         val BLUE_TTS_VOICE = stringPreferencesKey("blue_tts_voice")
         val BLUE_TTS_BASE_URL = stringPreferencesKey("blue_tts_base_url")
+        val SERVER_URL = stringPreferencesKey("server_url")
+        val SERVER_TOKEN = stringPreferencesKey("server_token")
+        val SERVER_FOR_DOWNLOADS = booleanPreferencesKey("server_for_downloads")
     }
 
     val botEnabled: Flow<Boolean> = context.dataStore.data.map { it[Keys.BOT_ENABLED] ?: true }
@@ -60,6 +63,35 @@ class Settings(private val context: Context) {
     val allowlist: Flow<String> = context.dataStore.data.map { it[Keys.ALLOWLIST] ?: "" }
 
     val groqApiKey: Flow<String> = context.dataStore.data.map { it[Keys.GROQ_KEY] ?: "" }
+
+    /**
+     * The home server's address, e.g. http://100.64.251.25:8777 — the address
+     * it printed when it was installed.
+     *
+     * Empty means there is no server, which is the normal state: everything
+     * works without one, just with the phone's own limits.
+     */
+    val serverUrl: Flow<String> = context.dataStore.data.map { it[Keys.SERVER_URL] ?: "" }
+
+    /**
+     * The server's access token.
+     *
+     * Stored on the phone and sent only to the address above. It is the key to
+     * that machine's disk, so it is never logged and never leaves the device
+     * for anywhere else.
+     */
+    val serverToken: Flow<String> = context.dataStore.data.map { it[Keys.SERVER_TOKEN] ?: "" }
+
+    /**
+     * Whether downloads should be handed to the server when it answers.
+     *
+     * On by default once a server is configured, because the server can do
+     * strictly more: a real yt-dlp and a real ffmpeg, so YouTube above 720p
+     * and links the phone cannot manage at all. When it does not answer the
+     * phone does the job itself.
+     */
+    val serverForDownloads: Flow<Boolean> =
+        context.dataStore.data.map { it[Keys.SERVER_FOR_DOWNLOADS] ?: true }
     /**
      * The chat model in use. Empty means "work it out": Groq retires models
      * without notice, so the name is discovered and saved rather than shipped.
@@ -131,6 +163,9 @@ class Settings(private val context: Context) {
     suspend fun setMaxUploadMb(value: Int) = put(Keys.MAX_UPLOAD_MB, value)
     suspend fun setReplyDelayMs(value: Int) = put(Keys.REPLY_DELAY_MS, value)
     suspend fun setGroqChatModel(value: String) = put(Keys.GROQ_CHAT_MODEL, value.trim())
+    suspend fun setServerUrl(value: String) = put(Keys.SERVER_URL, value.trim().trimEnd('/'))
+    suspend fun setServerToken(value: String) = put(Keys.SERVER_TOKEN, value.trim())
+    suspend fun setServerForDownloads(value: Boolean) = put(Keys.SERVER_FOR_DOWNLOADS, value)
     suspend fun setMarkRead(value: Boolean) = put(Keys.MARK_READ, value)
     suspend fun setShowTyping(value: Boolean) = put(Keys.SHOW_TYPING, value)
     suspend fun setAppearOnline(value: Boolean) = put(Keys.APPEAR_ONLINE, value)

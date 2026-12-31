@@ -4,6 +4,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.OutlinedButton
+import com.botwhatsapp.app.engine.ServerClient
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -154,6 +160,28 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
                 style = MaterialTheme.typography.bodySmall,
             )
             if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodySmall)
+        }
+
+        Section("שרת ביתי") {
+            Text(
+                "מחשב שדלוק ממילא יכול לעשות את העבודה הכבדה: yt-dlp אמיתי עם ffmpeg, " +
+                    "כלומר יוטיוב מעל 720p וקישורים שהטלפון לא מצליח להוריד בכלל. " +
+                    "הכתובת והטוקן מודפסים בסוף ההתקנה של השרת.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            TextRow("כתובת השרת", settings.serverUrl, scope) { settings.setServerUrl(it) }
+            TextRow("טוקן", settings.serverToken, scope, secret = true) {
+                settings.setServerToken(it)
+            }
+            Text(
+                "הטוקן הוא המפתח לדיסק של המחשב הזה. הוא נשמר רק במכשיר, נשלח רק לכתובת " +
+                    "שלמעלה, ולא נכנס לגיבוי אלא אם ביקשת במפורש לכלול סודות.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            SwitchRow("להעביר הורדות לשרת כשהוא זמין", settings.serverForDownloads, scope) {
+                settings.setServerForDownloads(it)
+            }
+            ServerStatusRow()
         }
 
         Section("גיבוי ושחזור") {
@@ -310,6 +338,62 @@ private fun BoxForVoiceMenu(
                     onClick = { onSelect(voice.id) },
                 )
             }
+        }
+    }
+}
+
+/**
+ * Asks the server how it is and says so in plain words.
+ *
+ * Checked on demand rather than continuously: a phone that pings a home
+ * machine every few seconds all day spends battery to learn nothing.
+ */
+@Composable
+private fun ServerStatusRow() {
+    val scope = rememberCoroutineScope()
+    var status by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        OutlinedButton(
+            enabled = !busy,
+            onClick = {
+                busy = true
+                status = "בודק…"
+                scope.launch {
+                    status = runCatching {
+                        if (!ServerClient.configured()) {
+                            "לא הוגדר שרת"
+                        } else {
+                            val health = ServerClient.health(force = true)
+                            if (health == null) {
+                                "לא עונה — בדוק שה-VPN דלוק ושהשירות רץ"
+                            } else {
+                                val can = health["can"]?.jsonObject
+                                val free = health["disk"]?.jsonObject
+                                    ?.get("free_gb")?.jsonPrimitive?.content ?: "?"
+                                buildString {
+                                    append("מחובר · ")
+                                    append(
+                                        if (can?.get("merge")?.jsonPrimitive?.content == "true") {
+                                            "ffmpeg יש"
+                                        } else {
+                                            "ffmpeg חסר"
+                                        },
+                                    )
+                                    append(" · ")
+                                    append("$free GB פנויים")
+                                }
+                            }
+                        }
+                    }.getOrElse { "שגיאה: ${it.message}" }
+                    busy = false
+                }
+            },
+        ) { Text("בדוק חיבור לשרת") }
+        if (status.isNotBlank()) {
+            Spacer(Modifier.width(12.dp))
+            Text(status, style = MaterialTheme.typography.bodySmall)
         }
     }
 }

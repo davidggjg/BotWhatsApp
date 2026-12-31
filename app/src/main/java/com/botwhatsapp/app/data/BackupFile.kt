@@ -113,7 +113,11 @@ object BackupFile {
         }
 
     /** Names whose value is a credential rather than a preference. */
-    private val SECRET_KEYS = setOf("groq_api_key")
+    /**
+     * Keys left out of a backup unless it was explicitly asked for with
+     * secrets: each one is a key to something outside this phone.
+     */
+    private val SECRET_KEYS = setOf("groq_api_key", "server_token")
 
     // -----------------------------------------------------------------
 

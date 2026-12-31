@@ -38,6 +38,13 @@ class Downloader(private val context: Context) {
 
     suspend fun download(url: String, mode: Mode, maxMb: Int): Result = withContext(Dispatchers.IO) {
         val target = File(BotBridge.workDir, "dl_${System.currentTimeMillis()}").apply { mkdirs() }
+
+        // The home server, when it is there, can do strictly more than this
+        // phone can: a real yt-dlp with every flag working and a real ffmpeg
+        // to merge with. When it is not there, carry on here - that fallback
+        // is the reason the bot does not live on the server.
+        serverAttempt(url, mode, maxMb, target)?.let { return@withContext it }
+
         val cookies = BotApp.cookies.forUrl(url)
         if (cookies != null) LogStore.info("download: using the saved cookies for this site")
 
@@ -106,6 +113,55 @@ class Downloader(private val context: Context) {
      * at all: it has not served a combined file above 360p for a long time, so
      * that request is a guaranteed "Requested format is not available".
      */
+    /**
+     * Hands the link to the home server, or returns null to do it here.
+     *
+     * Null means "the server is not available for this" - no server set up,
+     * switched off, or not answering. A server that *is* there and fails is a
+     * real failure and is thrown: it already tried harder than the phone can.
+     */
+    private suspend fun serverAttempt(url: String, mode: Mode, maxMb: Int, target: File): Result? {
+        if (!BotApp.settings.serverForDownloads.first()) return null
+        if (!ServerClient.configured()) return null
+        if (!ServerClient.can("download")) {
+            LogStore.info("download: the server is not answering, doing it on the phone")
+            return null
+        }
+
+        LogStore.info("download: handing this to the home server")
+        val result = try {
+            ServerClient.download(
+                url = url,
+                audioOnly = mode == Mode.AUDIO,
+                maxMb = maxMb,
+                into = target,
+                onProgress = { LogStore.info("server: $it") },
+            )
+        } catch (away: ServerClient.ServerUnavailable) {
+            LogStore.info("download: ${away.message}, doing it on the phone")
+            return null
+        } catch (failed: Exception) {
+            target.deleteRecursively()
+            throw failed
+        }
+        val sizeMb = result.file.length() / (1024 * 1024)
+        if (maxMb > 0 && sizeMb > maxMb) {
+            target.deleteRecursively()
+            throw IllegalStateException(
+                "${result.name} שוקל ${sizeMb}MB, מעל המגבלה של ${maxMb}MB",
+            )
+        }
+        LogStore.info("download: the server finished it (${sizeMb}MB)")
+        return Result(
+            file = result.file,
+            directory = target,
+            title = result.name.substringBeforeLast('.'),
+            // Read here rather than trusting the server: the duration goes
+            // into the WhatsApp message and a wrong one shows as 0:00.
+            seconds = Ffmpeg.durationSeconds(result.file),
+        )
+    }
+
     private suspend fun fetch(
         url: String,
         mode: Mode,

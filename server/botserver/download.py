@@ -9,9 +9,11 @@ the best quality the site offers.
 
 from __future__ import annotations
 
+import importlib.util
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 from .config import Config
@@ -30,7 +32,20 @@ AUDIO_FORMAT = "ba[ext=m4a]/ba[acodec^=mp4a]/ba/b"
 SORT = "vcodec:h264,acodec:aac,ext:mp4:m4a"
 
 
+#: How to run yt-dlp: as a module of the very Python running this process.
+#:
+#: Looking for a "yt-dlp" command on PATH failed under systemd, which does not
+#: inherit a shell's PATH and so never saw the virtual environment's bin
+#: directory - the server reported it could not download at all, on a machine
+#: where yt-dlp was installed and working. Running it as a module asks the
+#: interpreter that certainly has it.
+YTDLP = [sys.executable, "-m", "yt_dlp"]
+
+
 def have(tool: str) -> bool:
+    """Whether a tool this server needs is actually usable here."""
+    if tool == "yt-dlp":
+        return importlib.util.find_spec("yt_dlp") is not None
     return shutil.which(tool) is not None
 
 
@@ -76,7 +91,7 @@ def run(job: Job, cfg: Config, url: str, mode: str, max_mb: int = 0) -> None:
     ceiling = min(max_mb or cfg.max_download_mb, cfg.max_download_mb)
 
     cmd = [
-        "yt-dlp",
+        *YTDLP,
         "--no-playlist",
         "--no-warnings",
         "--newline",
@@ -156,7 +171,7 @@ def probe(url: str) -> dict:
     if not have("yt-dlp"):
         raise RuntimeError("yt-dlp לא מותקן על השרת")
     done = subprocess.run(
-        ["yt-dlp", "--no-playlist", "--simulate", "--print",
+        [*YTDLP, "--no-playlist", "--simulate", "--print",
          "%(title)s\n%(duration)s\n%(extractor)s", url],
         capture_output=True, text=True, timeout=90,
     )

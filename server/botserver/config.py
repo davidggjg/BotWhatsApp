@@ -40,10 +40,12 @@ class Config:
     #: How long a finished job's file stays before it is swept away.
     keep_hours: int = 48
 
-    #: An image generator to talk to, if there is one. Filled in once we know
-    #: what is actually running.
+    #: The image studio's address. Empty means "work it out": the studio runs
+    #: on the Windows side of this machine, whose address from inside WSL
+    #: changes every time WSL restarts, so it is resolved per call rather than
+    #: written down once and silently wrong after a reboot.
     image_api: str = ""
-    image_kind: str = ""  # comfyui | a1111 | ""
+    image_port: int = 7860
 
     #: Hard ceiling on a single download, in megabytes. Stops one bad link
     #: from filling the disk.

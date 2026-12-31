@@ -1,0 +1,223 @@
+"""Talks to Local AI Studio, the image studio on the Windows side.
+
+The studio is somebody else's program - the user's own - so nothing here
+assumes more about it than has been seen. Where its answers could reasonably
+be shaped in more than one way, this reads all of them rather than guessing
+one and failing on the others.
+"""
+
+from __future__ import annotations
+
+import re
+import subprocess
+import time
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+from .config import Config
+from .jobs import Job
+
+#: How the studio's own job states map onto ours.
+_DONE = {"done", "finished", "complete", "completed", "ok", "success"}
+_FAILED = {"failed", "error", "cancelled", "canceled"}
+
+
+def windows_host() -> str:
+    """The Windows side of this machine, as seen from inside WSL.
+
+    WSL's default route points at it, and that address changes between
+    restarts, so it is read now rather than remembered.
+    """
+    try:
+        out = subprocess.run(
+            ["ip", "route", "show", "default"], capture_output=True, text=True, timeout=5,
+        ).stdout
+        found = re.search(r"default via (\d+\.\d+\.\d+\.\d+)", out)
+        if found:
+            return found.group(1)
+    except Exception:  # noqa: BLE001 - a missing route is not worth a traceback
+        pass
+    return "127.0.0.1"
+
+
+def base_url(cfg: Config) -> str:
+    if cfg.image_api:
+        return cfg.image_api.rstrip("/")
+    return f"http://{windows_host()}:{cfg.image_port}"
+
+
+def status(cfg: Config) -> dict:
+    """Whether the studio is up and has its models loaded.
+
+    Short timeout: this is asked before every generation and the answer
+    "not running" has to come back quickly enough to be useful.
+    """
+    try:
+        with httpx.Client(timeout=4.0) as client:
+            answer = client.get(f"{base_url(cfg)}/healthz")
+            answer.raise_for_status()
+            body = answer.json()
+        return {
+            "up": True,
+            "ready": bool(body.get("ready", True)),
+            "url": base_url(cfg),
+        }
+    except Exception as exc:  # noqa: BLE001
+        return {"up": False, "ready": False, "url": base_url(cfg), "why": str(exc)}
+
+
+def _job_id(payload: Any) -> str:
+    """Finds the job's identifier whatever the studio chose to call it."""
+    if isinstance(payload, str):
+        return payload
+    if not isinstance(payload, dict):
+        return ""
+    for key in ("job_id", "jobId", "id", "job"):
+        value = payload.get(key)
+        if isinstance(value, str) and value:
+            return value
+        if isinstance(value, dict):
+            nested = _job_id(value)
+            if nested:
+                return nested
+    return ""
+
+
+def _image_names(result: Any) -> list[str]:
+    """Pulls the produced image names out of a finished job.
+
+    The studio saves PNGs and serves them by name from /api/image/<name>, so
+    anything that looks like a file name is a candidate; dictionaries are
+    searched a level down because a result often wraps each image in one.
+    """
+    found: list[str] = []
+
+    def walk(node: Any) -> None:
+        if isinstance(node, str):
+            if node.lower().endswith((".png", ".jpg", ".jpeg", ".webp")):
+                found.append(node)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+        elif isinstance(node, dict):
+            for key in ("images", "files", "outputs", "names", "image", "name", "file"):
+                if key in node:
+                    walk(node[key])
+            if not found:
+                for value in node.values():
+                    walk(value)
+
+    walk(result)
+    # Keep the order the studio gave while dropping repeats.
+    return list(dict.fromkeys(found))
+
+
+def generate(
+    job: Job,
+    cfg: Config,
+    prompt: str,
+    aspect: str = "1:1",
+    quality: str = "fast",
+    count: int = 1,
+) -> None:
+    """Asks the studio for a picture and brings the file back.
+
+    The prompt is passed through as written: the studio translates Hebrew to
+    English itself with a model on that same machine, so nothing is sent
+    anywhere to be translated.
+    """
+    url = base_url(cfg)
+    health = status(cfg)
+    if not health["up"]:
+        raise RuntimeError(
+            "סטודיו התמונות לא פועל. תפעיל את START.bat במחשב ונסה שוב.",
+        )
+    if not health["ready"]:
+        raise RuntimeError("סטודיו התמונות עוד טוען מודלים. נסה בעוד דקה.")
+
+    out_dir = cfg.work_path / job.id
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    job.progress = "שולח לסטודיו"
+    with httpx.Client(timeout=60.0) as client:
+        started = client.post(
+            f"{url}/api/generate",
+            # The studio reads these as form fields, not JSON.
+            data={
+                "prompt": prompt,
+                "aspect": aspect,
+                "quality": quality,
+                "count": str(max(1, min(count, 4))),
+            },
+        )
+        if started.status_code >= 400:
+            raise RuntimeError(_explain(started))
+        job_id = _job_id(started.json())
+        if not job_id:
+            raise RuntimeError("הסטודיו לא החזיר מזהה עבודה")
+
+        result = _await(client, url, job_id, job)
+        names = _image_names(result)
+        if not names:
+            raise RuntimeError("העבודה הסתיימה אך לא הוחזרה תמונה")
+
+        job.progress = "מוריד את התמונה"
+        first = names[0]
+        picture = client.get(f"{url}/api/image/{first}", timeout=120.0)
+        if picture.status_code >= 400:
+            raise RuntimeError(_explain(picture))
+        target = out_dir / Path(first).name
+        target.write_bytes(picture.content)
+
+    if target.stat().st_size == 0:
+        raise RuntimeError("התמונה שהגיעה מהסטודיו ריקה")
+    job.result = str(target)
+    job.meta["images"] = names
+    job.progress = "מוכן"
+
+
+def _await(client: httpx.Client, url: str, job_id: str, job: Job) -> Any:
+    """Follows the studio's job until it ends, reporting its own words.
+
+    The studio names each stage in Hebrew already ("מתרגם את ההוראה..."), so
+    those are passed straight through rather than replaced with a spinner.
+    """
+    deadline = time.time() + MAX_WAIT_S
+    while time.time() < deadline:
+        time.sleep(POLL_S)
+        answer = client.get(f"{url}/api/job/{job_id}")
+        if answer.status_code == 404:
+            raise RuntimeError("העבודה נעלמה מהסטודיו")
+        answer.raise_for_status()
+        body = answer.json()
+
+        stage = str(body.get("stage") or "").strip()
+        percent = body.get("percent")
+        if stage:
+            job.progress = f"{stage} {percent}%" if percent else stage
+
+        state = str(body.get("state") or "").lower()
+        if state in _DONE:
+            return body.get("result")
+        if state in _FAILED:
+            raise RuntimeError(str(body.get("error") or "הסטודיו נכשל ביצירה"))
+    raise RuntimeError("הסטודיו לא סיים בזמן")
+
+
+def _explain(response: httpx.Response) -> str:
+    """The studio's own complaint, which is already in Hebrew."""
+    try:
+        detail = response.json().get("detail")
+        if detail:
+            return str(detail)
+    except Exception:  # noqa: BLE001
+        pass
+    return f"הסטודיו החזיר שגיאה {response.status_code}"
+
+
+POLL_S = 2.0
+
+#: Fifteen minutes. A batch of four on a large model can genuinely take that.
+MAX_WAIT_S = 900

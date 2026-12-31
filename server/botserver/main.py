@@ -15,7 +15,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from . import download
+from . import download, images
 from .config import Config, load
 from .jobs import JobStore
 
@@ -69,7 +69,9 @@ async def health() -> dict:
         "can": {
             "download": download.have("yt-dlp"),
             "merge": download.have("ffmpeg"),
-            "image": bool(cfg.image_api),
+            # Asked for real rather than taken from the config: the studio is
+            # started by hand on the Windows side and is off most of the time.
+            "image": images.status(cfg)["ready"],
         },
         "queue": jobs.queued(),
         "disk": {
@@ -97,6 +99,29 @@ async def start_download(req: DownloadRequest) -> dict:
         {"url": req.url, "mode": req.mode},
     )
     return job.public()
+
+
+class ImageRequest(BaseModel):
+    prompt: str = Field(min_length=1, max_length=2000)
+    aspect: str = Field(default="1:1", max_length=10)
+    quality: str = Field(default="fast", pattern="^(fast|balanced|high)$")
+    count: int = Field(default=1, ge=1, le=4)
+
+
+@app.post("/image", dependencies=[Depends(auth)])
+async def start_image(req: ImageRequest) -> dict:
+    job = jobs.submit(
+        "image",
+        lambda j: images.generate(j, cfg, req.prompt, req.aspect, req.quality, req.count),
+        {"prompt": req.prompt},
+    )
+    return job.public()
+
+
+@app.get("/studio", dependencies=[Depends(auth)])
+async def studio() -> dict:
+    """Whether the image studio is up, for a clear answer in the app."""
+    return images.status(cfg)
 
 
 @app.get("/job/{job_id}", dependencies=[Depends(auth)])

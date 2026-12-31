@@ -14,7 +14,9 @@ added, it is the better answer.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import secrets
+import socket
 from typing import Callable
 
 from .config import Config
@@ -28,15 +30,55 @@ POOL = 4
 WAIT_S = 10.0
 
 
+class Line:
+    """One connection the agent opened, waiting to be used.
+
+    A parked connection whose far end vanished without closing looks open
+    from here: nothing has been sent, so nothing has failed. Handing one of
+    those to a request produces "server disconnected" against a studio that
+    is simply not there any more.
+
+    So each parked line is watched while it waits. The agent sends nothing
+    until asked, which makes anything arriving - end of stream, an error,
+    even stray bytes - a sign that the line is no longer good for anything.
+    """
+
+    def __init__(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        self.reader = reader
+        self.writer = writer
+        self.dead = False
+        self._watch: asyncio.Task | None = asyncio.create_task(self._wait_for_trouble())
+
+    async def _wait_for_trouble(self) -> None:
+        try:
+            await self.reader.read(1)
+        except asyncio.CancelledError:
+            raise
+        except OSError:
+            pass
+        self.dead = True
+
+    async def claim(self) -> bool:
+        """Stops watching and says whether the line is still worth using."""
+        if self._watch is not None:
+            self._watch.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._watch
+            self._watch = None
+        return not (self.dead or self.writer.is_closing() or self.reader.at_eof())
+
+    def drop(self) -> None:
+        if not self.writer.is_closing():
+            self.writer.close()
+
+
 class Tunnel:
     """Pairs a local connection with one the Windows agent opened."""
 
     def __init__(self, cfg: Config, token: Callable[[], str]) -> None:
         self._cfg = cfg
         self._token = token
-        self._idle: asyncio.Queue[tuple[asyncio.StreamReader, asyncio.StreamWriter]] = (
-            asyncio.Queue()
-        )
+        self._idle: asyncio.Queue[Line] = asyncio.Queue()
         self._agent_server: asyncio.AbstractServer | None = None
         self._local_server: asyncio.AbstractServer | None = None
 
@@ -80,9 +122,16 @@ class Tunnel:
         if not offered or not secrets.compare_digest(offered, self._token()):
             writer.close()
             return
-        await self._idle.put((reader, writer))
+        # Ask the kernel to notice a peer that stops answering. The watcher
+        # above only learns of a clean disappearance; this catches a machine
+        # that was switched off or lost its network mid-connection.
+        sock = writer.get_extra_info("socket")
+        if sock is not None:
+            with contextlib.suppress(OSError):
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+        await self._idle.put(Line(reader, writer))
 
-    async def _take(self) -> tuple[asyncio.StreamReader, asyncio.StreamWriter] | None:
+    async def _take(self) -> Line | None:
         """A line that is still alive, discarding ones the agent has dropped.
 
         A parked connection can die without anyone noticing - the machine
@@ -95,12 +144,16 @@ class Tunnel:
             if remaining <= 0:
                 return None
             try:
-                reader, writer = await asyncio.wait_for(self._idle.get(), timeout=remaining)
+                line = await asyncio.wait_for(self._idle.get(), timeout=remaining)
             except (TimeoutError, asyncio.TimeoutError):
                 return None
-            if writer.is_closing() or reader.at_eof():
+            if not await line.claim():
+                # A ghost: drop it and look at the next one. The agent opens
+                # a replacement as soon as it notices, so clearing these out
+                # is how the tunnel heals itself after the far end restarts.
+                line.drop()
                 continue
-            return reader, writer
+            return line
 
     async def _serve_local(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter,
@@ -109,7 +162,7 @@ class Tunnel:
         if line is None:
             writer.close()
             return
-        agent_reader, agent_writer = line
+        agent_reader, agent_writer = line.reader, line.writer
         try:
             agent_writer.write(b"GO\n")
             await agent_writer.drain()
